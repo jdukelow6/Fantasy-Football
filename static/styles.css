@@ -112,6 +112,29 @@ td.pos-neg { color: var(--muted); }
 }
 .board li { display: grid; grid-template-columns: 58px 50px minmax(180px, 1fr) 56px 64px auto minmax(140px, 1fr) auto; gap: 10px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 .board input.rk { width: 58px; text-align: right; font-weight: 700; padding: 3px 4px; }
+/* Your own league editor */
+dialog.wide { width: min(980px, 96vw); }
+.cl-settings { flex-wrap: wrap; gap: 12px; }
+.cl-bar { align-items: center; justify-content: space-between; margin-top: 8px; }
+.cl-bar h3 { margin: 0; }
+.cl-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px; max-height: 58vh; overflow: auto; padding: 2px; }
+.cl-team { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
+.cl-team.mine { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cl-head { display: flex; gap: 6px; align-items: center; }
+.cl-tname { flex: 1 1 140px; font-weight: 700; min-width: 0; }
+.cl-owner { flex: 1 1 110px; min-width: 0; }
+.cl-mine { border: none; background: none; font-size: 18px; line-height: 1; padding: 0 2px; color: var(--muted); cursor: pointer; }
+.cl-mine.on { color: var(--accent); }
+.linkbtn.danger-text { color: #b42318; font-size: 12px; font-weight: 500; }
+.cl-players { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.cl-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); font-size: 12px; }
+.cl-chip button { border: none; background: none; padding: 0 4px; font-size: 14px; line-height: 1; color: var(--muted); cursor: pointer; }
+.cl-chip button:hover { color: #b42318; }
+.cl-add { position: relative; }
+.cl-add input { width: 100%; }
+.cl-results { display: flex; flex-direction: column; }
+.cl-result { display: flex; gap: 6px; align-items: center; text-align: left; border: none; border-bottom: 1px solid var(--border); background: none; padding: 4px 2px; cursor: pointer; border-radius: 0; }
+.cl-result:hover { background: var(--surface-2); }
 /* Mock draft */
 .md-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; margin-bottom: 8px; }
 @media (max-width: 900px) { .md-layout { grid-template-columns: 1fr; } }

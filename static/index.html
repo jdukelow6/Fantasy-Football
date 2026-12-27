@@ -209,6 +209,11 @@
     </div>
   </fieldset>
   <fieldset>
+    <legend>Or create your own league</legend>
+    <p class="hint">For a league on ESPN, CBS, Yahoo or anywhere else: name the teams and add each team's players. Ownership badges, My Team and trade targets then work just like a Sleeper league. Saved on this computer only.</p>
+    <div class="row"><button id="customOpen" class="primary">Create a league</button><button id="customUse" class="hidden">Switch to my league</button><span class="hint small" id="customInfo"></span></div>
+  </fieldset>
+  <fieldset>
     <legend>Or use a standard format</legend>
     <div class="row">
       <label>Scoring <select id="presetSel"></select></label>
@@ -219,6 +224,23 @@
   </fieldset>
   <p class="msg" id="leagueMsg"></p>
   <div id="leagueSummary" class="hint"></div>
+</dialog>
+
+<!-- YOUR OWN LEAGUE -->
+<dialog id="customDlg" class="wide">
+  <form method="dialog" class="dlg-close"><button aria-label="Close">✕</button></form>
+  <h2>Your league</h2>
+  <div class="row cl-settings">
+    <label>Name <input id="clName" maxlength="60" placeholder="e.g. Office league"></label>
+    <label>Scoring <select id="clPreset"></select></label>
+    <label>Type <select id="clType"><option value="redraft">Redraft</option><option value="keeper">Keeper</option><option value="dynasty">Dynasty</option></select></label>
+    <label id="clKeepWrap">Keepers per team <input id="clKeepers" type="number" min="0" max="30"></label>
+  </div>
+  <div class="slots" id="clSlots"></div>
+  <div class="row cl-bar"><h3>Teams <span class="hint" id="clCount"></span></h3><button id="clAddTeam">Add team</button></div>
+  <div id="clTeams" class="cl-teams"></div>
+  <p class="msg" id="clMsg"></p>
+  <div class="row"><button id="clSave" class="primary">Save and use this league</button><span class="hint small">Pick which team is yours with the ◉ button.</span></div>
 </dialog>
 
 <div id="tooltip" class="tooltip hidden" role="status"></div>

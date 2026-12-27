@@ -845,7 +845,7 @@ function ownerBadge(pid) {
   if (!kind) return "";
   if (kind === "available") return `<span class="own fa" title="Not on any roster in your league">Available</span>${draftTag(pid)}`;
   const o = S.rosters.owners[pid], t = S.teamById[o.roster_id] || {};
-  const slot = o.slot === "starter" ? "starting" : o.slot === "IR" ? "on IR" : o.slot === "taxi" ? "on taxi squad" : "on bench";
+  const slot = o.slot === "starter" ? "starting" : o.slot === "IR" ? "on IR" : o.slot === "taxi" ? "on taxi squad" : o.slot === "roster" ? "on the roster" : "on bench";
   if (kind === "mine") return `<span class="own mine" title="On your team (${slot})">My team</span>${draftTag(pid)}${keeperMark(pid)}`;
   return `<span class="own taken" title="${esc(t.name)}${t.owner && t.owner !== t.name ? " (" + esc(t.owner) + ")" : ""}, ${slot}">${esc(t.name || "Rostered")}</span>${draftTag(pid)}`;
 }
@@ -894,7 +894,8 @@ function showRosters() {
   $("#myTeam").innerHTML = `<option value="">Choose your team…</option>` +
     r.teams.map((t) => `<option value="${t.roster_id}" ${t.roster_id === r.my_roster_id ? "selected" : ""}>${esc(t.name)}${t.owner && t.owner !== t.name ? " (" + esc(t.owner) + ")" : ""}</option>`).join("");
   const mins = Math.round((Date.now() / 1000 - r.fetched_at) / 60);
-  $("#rosterAge").textContent = `Rosters updated ${mins < 1 ? "just now" : mins + " min ago"}`;
+  $("#rosterAge").textContent = r.custom ? "Your own league: edit teams with the button below" : `Rosters updated ${mins < 1 ? "just now" : mins + " min ago"}`;
+  $("#refreshRosters").classList.toggle("hidden", !!r.custom);
   $("#leagueTeams").innerHTML = `<table class="teamstats"><thead><tr><th class="l">Team</th><th>W-L</th><th>Players</th></tr></thead><tbody>${r.teams.map((t) =>
     `<tr class="${t.roster_id === r.my_roster_id ? "me" : ""}"><td class="l">${esc(t.name)}${t.owner && t.owner !== t.name ? ` <span class="dim">${esc(t.owner)}</span>` : ""}</td><td>${t.wins}-${t.losses}${t.ties ? "-" + t.ties : ""}</td><td>${t.players}</td></tr>`).join("")}</tbody></table>`;
 }
@@ -942,7 +943,8 @@ function renderMyTeam() {
   d.teams.forEach((t) => t.players.forEach((p) => (players[p.player_id] = { ...p, owner: t.name })));
   $("#mtTeam").innerHTML = option("", "Choose your team…", d.my_roster_id ?? "") +
     [...d.teams].sort((a, b) => a.name.localeCompare(b.name)).map((t) => option(t.roster_id, t.name, d.my_roster_id)).join("");
-  const sl = L.sleeper_type ? `Sleeper setting (${L.sleeper_type})` : "Sleeper setting";
+  const src = L.custom ? "League setting" : "Sleeper setting";
+  const sl = L.sleeper_type ? `${src} (${L.sleeper_type})` : src;
   $("#mtType").innerHTML = option("", sl, "") + ["redraft", "keeper", "dynasty"].map((t) => option(t, t[0].toUpperCase() + t.slice(1), "")).join("");
   if (L.type !== L.sleeper_type) $("#mtType").value = L.type;
   $("#mtMeta").textContent = `${L.name} · ${n} teams · values are ${L.value_type === "dynasty" ? "dynasty (age-adjusted, multi-year)" : "rest of this season"} · rosters as of ${new Date(d.fetched_at * 1000).toLocaleString()}`;
@@ -1044,6 +1046,7 @@ async function openLeague() {
   $("#leagueList").innerHTML = "";
   showLeagueSummary(cfg);
   showRosters();
+  api("/api/league/custom").then((c) => showCustomInfo(cfg, c.custom)).catch(() => {});
   $("#leagueDlg").showModal();
 }
 
@@ -1060,6 +1063,111 @@ async function afterLeagueChange(cfg, msg) {
   showLeagueSummary(cfg);
   $("#leagueName").textContent = cfg.name;
   await loadRankings();
+}
+
+// ---------- your own league: teams and rosters entered by hand ----------
+const CL = { data: null, names: {}, timer: null };
+
+async function openCustom() {
+  const [c, lg] = await Promise.all([api("/api/league/custom"), api("/api/league")]);
+  CL.presets = lg.presets; CL.slotNames = lg.slots;
+  CL.data = c.custom ? structuredClone(c.custom) : (() => {
+    const n = S.leagueTeams || 12;
+    return { name: "My league", preset: lg.config.preset || "ppr", league_type: "redraft", max_keepers: 0,
+             roster: [...lg.config.roster], my_roster_id: 1,
+             teams: Array.from({ length: n }, (_, i) => ({ roster_id: i + 1, name: i ? `Team ${i + 1}` : "My team", owner: "", players: [] })) };
+  })();
+  const ids = CL.data.teams.flatMap((t) => t.players);
+  if (ids.length) Object.assign(CL.names, (await api("/api/players/names?ids=" + ids.join(","))).players);
+  $("#clMsg").textContent = ""; $("#clMsg").className = "msg";
+  renderCustom();
+  $("#customDlg").showModal();
+}
+
+function renderCustom() {
+  const d = CL.data;
+  $("#clName").value = d.name;
+  $("#clPreset").innerHTML = Object.entries(CL.presets).map(([k, l]) => option(k, l, d.preset)).join("");
+  $("#clType").value = d.league_type;
+  $("#clKeepers").value = d.max_keepers || 0;
+  $("#clKeepWrap").classList.toggle("hidden", d.league_type !== "keeper");
+  const counts = {};
+  d.roster.forEach((s) => (counts[s] = (counts[s] || 0) + 1));
+  $("#clSlots").innerHTML = `<span class="hint small">Starting lineup:</span> ` + CL.slotNames.map((s) =>
+    `<label>${s.replace("_", " ")} <input type="number" min="0" max="6" data-cslot="${s}" value="${counts[s] || 0}"></label>`).join("");
+  $("#clCount").textContent = `· ${d.teams.length} teams · ${d.teams.reduce((n, t) => n + t.players.length, 0)} players`;
+  $("#clTeams").innerHTML = d.teams.map((t) => {
+    const mine = t.roster_id === d.my_roster_id;
+    const order = ["QB", "RB", "WR", "TE", "K", "DEF"];
+    const players = [...t.players].sort((a, b) => order.indexOf(CL.names[a]?.position) - order.indexOf(CL.names[b]?.position));
+    return `<div class="cl-team${mine ? " mine" : ""}" data-team="${t.roster_id}">
+      <div class="cl-head">
+        <button type="button" class="cl-mine${mine ? " on" : ""}" data-clmine="${t.roster_id}" title="${mine ? "This is your team" : "Make this your team"}">${mine ? "◉" : "○"}</button>
+        <input class="cl-tname" data-clname="${t.roster_id}" value="${esc(t.name)}" maxlength="40" aria-label="Team name">
+        <input class="cl-owner" data-clowner="${t.roster_id}" value="${esc(t.owner || "")}" maxlength="40" placeholder="Manager (optional)">
+        <span class="dim small">${t.players.length} players</span>
+        <button type="button" class="linkbtn danger-text" data-clremove="${t.roster_id}" title="Remove this team">Remove</button>
+      </div>
+      <div class="cl-players">${players.map((pid) => {
+        const p = CL.names[pid] || { name: pid };
+        return `<span class="cl-chip">${posBadge(p.position || "?")} ${esc(p.name)} <span class="dim small">${esc(p.team || "FA")}</span><button type="button" data-cldrop="${t.roster_id}" data-pid="${esc(pid)}" aria-label="Remove ${esc(p.name)}">×</button></span>`;
+      }).join("") || `<span class="hint small">No players yet.</span>`}</div>
+      <div class="cl-add"><input type="search" data-clsearch="${t.roster_id}" placeholder="Add a player: type a name…" autocomplete="off"><div class="cl-results" data-clresults="${t.roster_id}"></div></div>
+    </div>`;
+  }).join("");
+}
+
+function clOwnerOf(pid) { return CL.data.teams.find((t) => t.players.includes(pid)); }
+
+function clAdd(rid, p) {
+  const team = CL.data.teams.find((t) => t.roster_id === rid);
+  const prev = clOwnerOf(p.player_id);
+  if (prev) prev.players = prev.players.filter((x) => x !== p.player_id);
+  team.players.push(p.player_id);
+  CL.names[p.player_id] = p;
+  renderCustom();
+  const box = document.querySelector(`[data-clsearch="${rid}"]`);
+  box?.focus();
+  $("#clMsg").textContent = prev && prev !== team ? `Moved ${p.name} from ${prev.name} to ${team.name}.` : "";
+}
+
+async function clSearch(input) {
+  const rid = +input.dataset.clsearch, out = document.querySelector(`[data-clresults="${rid}"]`), text = input.value.trim();
+  if (text.length < 2) { out.innerHTML = ""; return; }
+  const { players } = await api("/api/players/search?q=" + encodeURIComponent(text));
+  if (input.value.trim() !== text) return; // typed more since
+  CL.results = Object.fromEntries(players.map((p) => [p.player_id, p]));
+  out.innerHTML = players.length ? players.map((p) => {
+    const owner = clOwnerOf(p.player_id);
+    return `<button type="button" class="cl-result" data-cladd="${rid}" data-pid="${esc(p.player_id)}">${posBadge(p.position)} ${esc(p.name)}
+      <span class="dim small">${esc(p.team || "FA")}${p.age ? " · " + p.age : ""}${owner ? ` · on ${esc(owner.name)}${owner.roster_id === rid ? "" : " (moves him)"}` : ""}</span></button>`;
+  }).join("") : `<span class="hint small">No player matches “${esc(text)}”.</span>`;
+}
+
+function clCollect() {
+  const d = CL.data, roster = [];
+  d.name = $("#clName").value; d.preset = $("#clPreset").value; d.league_type = $("#clType").value;
+  d.max_keepers = +$("#clKeepers").value || 0;
+  document.querySelectorAll("[data-cslot]").forEach((i) => { for (let n = 0; n < +i.value; n++) roster.push(i.dataset.cslot); });
+  d.roster = roster;
+}
+
+async function saveCustom() {
+  clCollect();
+  try {
+    const r = await api("/api/league/custom", { league: CL.data });
+    CL.data = structuredClone(r.custom);
+    $("#customDlg").close();
+    rosterChanged(r.rosters);
+    await afterLeagueChange(r.config, `Saved. Now using your league “${r.config.name}”.`);
+    showCustomInfo(r.config, r.custom);
+  } catch (e) { $("#clMsg").textContent = e.message; $("#clMsg").className = "msg err"; }
+}
+
+function showCustomInfo(cfg, custom) {
+  $("#customOpen").textContent = custom ? "Edit my league" : "Create a league";
+  $("#customUse").classList.toggle("hidden", !custom || cfg.source === "custom");
+  $("#customInfo").textContent = !custom ? "" : cfg.source === "custom" ? `“${custom.name}” is active` : `Saved: “${custom.name}”, ${custom.teams.length} teams`;
 }
 
 // ---------- mock draft: every pick made by hand ----------
@@ -1659,6 +1767,63 @@ function bind() {
     document.querySelectorAll("[data-avail]").forEach((s) => (s.value = S.avail));
     renderRankings(); renderBoard();
   }));
+  // Your own league
+  $("#customOpen").addEventListener("click", () => openCustom().catch((e) => { $("#leagueMsg").textContent = e.message; $("#leagueMsg").className = "msg err"; }));
+  $("#customUse").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/league/custom/use", {});
+      rosterChanged(r.rosters);
+      await afterLeagueChange(r.config, `Now using your league “${r.config.name}”.`);
+      showCustomInfo(r.config, (await api("/api/league/custom")).custom);
+    } catch (e) { $("#leagueMsg").textContent = e.message; $("#leagueMsg").className = "msg err"; }
+  });
+  $("#clSave").addEventListener("click", saveCustom);
+  $("#clType").addEventListener("change", (e) => { CL.data.league_type = e.target.value; $("#clKeepWrap").classList.toggle("hidden", e.target.value !== "keeper"); });
+  $("#clAddTeam").addEventListener("click", () => {
+    clCollect();
+    const d = CL.data;
+    if (d.teams.length >= 32) return;
+    const rid = Math.max(0, ...d.teams.map((t) => t.roster_id)) + 1;
+    d.teams.push({ roster_id: rid, name: `Team ${d.teams.length + 1}`, owner: "", players: [] });
+    renderCustom();
+    document.querySelector(`[data-clname="${rid}"]`)?.select();
+  });
+  const cdlg = $("#customDlg");
+  cdlg.addEventListener("input", (e) => {
+    const t = e.target, d = CL.data;
+    if (t.dataset.clname) d.teams.find((x) => x.roster_id === +t.dataset.clname).name = t.value;
+    else if (t.dataset.clowner) d.teams.find((x) => x.roster_id === +t.dataset.clowner).owner = t.value;
+    else if (t.dataset.clsearch) { clearTimeout(CL.timer); CL.timer = setTimeout(() => clSearch(t).catch(() => {}), 200); }
+  });
+  cdlg.addEventListener("keydown", (e) => {
+    // Enter in a search box adds the top match.
+    if (e.key !== "Enter" || !e.target.dataset.clsearch) return;
+    e.preventDefault();
+    const first = document.querySelector(`[data-clresults="${e.target.dataset.clsearch}"] [data-cladd]`);
+    if (first) first.click();
+  });
+  cdlg.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const d = CL.data;
+    if (b.dataset.cladd) { clCollect(); return clAdd(+b.dataset.cladd, CL.results[b.dataset.pid]); }
+    if (b.dataset.cldrop) {
+      clCollect();
+      const t = d.teams.find((x) => x.roster_id === +b.dataset.cldrop);
+      t.players = t.players.filter((x) => x !== b.dataset.pid);
+      return renderCustom();
+    }
+    if (b.dataset.clmine) { clCollect(); d.my_roster_id = +b.dataset.clmine; return renderCustom(); }
+    if (b.dataset.clremove) {
+      const t = d.teams.find((x) => x.roster_id === +b.dataset.clremove);
+      if (d.teams.length <= 2) { $("#clMsg").textContent = "A league needs at least 2 teams."; return; }
+      if (t.players.length && !confirm(`Remove ${t.name} and its ${t.players.length} players?`)) return;
+      clCollect();
+      d.teams = d.teams.filter((x) => x !== t);
+      if (d.my_roster_id === t.roster_id) d.my_roster_id = null;
+      return renderCustom();
+    }
+  });
+
   $("#savePreset").addEventListener("click", async () => {
     const roster = [];
     document.querySelectorAll("[data-slot]").forEach((i) => { for (let n = 0; n < +i.value; n++) roster.push(i.dataset.slot); });
@@ -1677,7 +1842,7 @@ async function init() {
     await loadStatus();
     const lg = await api("/api/league");
     S.leagueTeams = lg.config.teams;
-    if (lg.config.source === "sleeper") {
+    if (lg.config.source === "sleeper" || lg.config.source === "custom") {
       try { setRosters((await api("/api/league/rosters")).rosters); } catch { setRosters(null); } // offline: no ownership
     }
     await loadBoard();

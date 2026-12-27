@@ -139,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
                                                      "slots": league.sleeper.FANTASY_POSITIONS + list(league.FLEX_SLOTS)})),
             ("/api/league/find", self.get_league_find),
             ("/api/league/rosters", lambda p, q: self._json({"rosters": league.get_rosters()})),
+            ("/api/league/custom", lambda p, q: self._json({"custom": league.get_custom()})),
+            ("/api/players/search", self.get_player_search),
+            ("/api/players/names", self.get_player_names),
             ("/api/rankings", self.get_rankings),
             ("/api/player/", self.get_player),
             ("/api/myboard", self.get_board),
@@ -179,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/prospects/potential", self.post_prospect_potential),
             ("/api/league/type", self.post_league_type),
             ("/api/league/keeper", self.post_keeper),
+            ("/api/league/custom/use", self.post_custom_use),
+            ("/api/league/custom", self.post_custom),
             ("/api/myboard", self.post_board),
             ("/api/mockdraft", self.post_mockdraft),
         ])
@@ -414,6 +419,45 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # keep the saved draft results
         self._json({"rosters": league.get_rosters()})
+
+    def get_player_search(self, path, q):
+        """Fantasy-relevant players whose name (or team) matches, best known first."""
+        text = (_str(q, "q", "") or "").strip()
+        if len(text) < 2:
+            self._json({"players": []})
+            return
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT player_id, full_name AS name, position, team, age FROM players "
+                "WHERE position IN ('QB','RB','WR','TE','K','DEF') AND (full_name LIKE ? OR team = ?) "
+                "ORDER BY (team IS NULL), COALESCE(search_rank, 99999) LIMIT 12",
+                (f"%{text}%", text.upper())).fetchall()
+        self._json({"players": [dict(r) for r in rows]})
+
+    def get_player_names(self, path, q):
+        """Name, position and team for a list of IDs (?ids=1,2,3)."""
+        ids = [i for i in (_str(q, "ids", "") or "").split(",") if i][:600]
+        if not ids:
+            self._json({"players": {}})
+            return
+        with db.connect() as conn:
+            rows = conn.execute(f"SELECT player_id, full_name AS name, position, team FROM players WHERE player_id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        self._json({"players": {r["player_id"]: dict(r) for r in rows}})
+
+    def post_custom(self, path, q):
+        try:
+            league.save_custom(self._read_json().get("league"))
+        except (ValueError, TypeError) as e:
+            raise ApiError(str(e))
+        self._json({"config": league.get_config(), "rosters": league.get_rosters(), "custom": league.get_custom()})
+
+    def post_custom_use(self, path, q):
+        self._read_json()
+        try:
+            league.activate_custom()
+        except ValueError as e:
+            raise ApiError(str(e))
+        self._json({"config": league.get_config(), "rosters": league.get_rosters()})
 
     def post_keeper(self, path, q):
         body = self._read_json()

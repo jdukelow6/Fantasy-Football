@@ -123,12 +123,14 @@ def _values(season, week, cfg):
 
 def analyze(season, week, league_type=None):
     cfg = league.get_config()
-    if cfg.get("source") != "sleeper":
+    if cfg.get("source") not in ("sleeper", league.CUSTOM):
         return {"connected": False}
     rosters = league.get_rosters()
     if not rosters or not rosters.get("teams"):
         return {"connected": True, "teams": [], "error": "Couldn't load the league's rosters from Sleeper."}
-    if not cfg.get("league_type"):
+    if not rosters["owners"]:
+        return {"connected": True, "teams": [], "error": "Your league's teams have no players yet. Add them under League → Create your own league."}
+    if not cfg.get("league_type") and cfg.get("source") == "sleeper":
         # Leagues connected before the app tracked this: ask Sleeper once and remember it.
         try:
             lg = league.sleeper.league(cfg["league_id"]) or {}
@@ -196,7 +198,7 @@ def analyze(season, week, league_type=None):
     my_id = cfg.get("my_roster_id")
     mine = teams.get(my_id)
     result = {"connected": True, "league": {"name": cfg.get("name"), "type": ltype, "value_type": key,
-                                            "sleeper_type": cfg.get("league_type"), "teams": n, "roster": cfg["roster"]},
+                                            "sleeper_type": cfg.get("league_type"), "custom": cfg.get("source") == league.CUSTOM, "teams": n, "roster": cfg["roster"]},
               "my_roster_id": my_id, "fetched_at": rosters.get("fetched_at"),
               "threshold": {k: round(v, 2) for k, v in threshold.items()},
               "teams": [_public(t) for t in order]}

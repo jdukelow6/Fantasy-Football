@@ -146,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/matchup/", self.get_matchup),
             ("/api/prospects", self.get_prospects),
             ("/api/myteam", self.get_myteam),
+            ("/api/mockdraft", self.get_mockdraft),
             ("/img/", self.get_image),
         ])
 
@@ -179,7 +180,33 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/league/type", self.post_league_type),
             ("/api/league/keeper", self.post_keeper),
             ("/api/myboard", self.post_board),
+            ("/api/mockdraft", self.post_mockdraft),
         ])
+
+    # ---------- manual mock drafts: saved whole, as the page sends them ----------
+    def get_mockdraft(self, path, q):
+        self._json({"mock": db.get_setting("mock_draft")})
+
+    def post_mockdraft(self, path, q):
+        m = self._read_json().get("mock")
+        if m is not None:
+            if not isinstance(m, dict):
+                raise ApiError("'mock' must be an object")
+            def clamp(v, lo, hi):
+                try:
+                    return max(lo, min(hi, int(v)))
+                except (TypeError, ValueError):
+                    raise ApiError("Teams, rounds and your pick must be numbers")
+            teams, rounds = clamp(m.get("teams"), 2, 32), clamp(m.get("rounds"), 1, 40)
+            picks = m.get("picks") or []
+            if not isinstance(picks, list) or len(picks) > teams * rounds:
+                raise ApiError("Too many picks for this draft size")
+            m = {"teams": teams, "rounds": rounds, "order": "linear" if m.get("order") == "linear" else "snake",
+                 "my_slot": clamp(m.get("my_slot") or 1, 1, teams), "source": "rank" if m.get("source") == "rank" else "board",
+                 "names": [str(n)[:40] for n in (m.get("names") or [])][:teams],
+                 "picks": [str(p) if p else None for p in picks]}
+        db.set_setting("mock_draft", m)
+        self._json({"mock": m})
 
     def get_status(self, path, q):
         try:

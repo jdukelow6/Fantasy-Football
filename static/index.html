@@ -19,6 +19,7 @@
     <button class="tab active" data-view="rankings" role="tab">Rankings</button>
     <button class="tab" data-view="board" role="tab">My Board</button>
     <button class="tab" data-view="myteam" role="tab">My Team</button>
+    <button class="tab" data-view="mock" role="tab">Mock Draft</button>
     <button class="tab" data-view="prospects" role="tab">Prospects</button>
   </nav>
   <div class="actions">
@@ -119,6 +120,37 @@
       <button class="primary big" id="mtConnect">Connect a league</button>
     </div>
     <div id="mtBody"></div>
+  </section>
+
+  <!-- MOCK DRAFT (manual) -->
+  <section id="view-mock" class="view hidden">
+    <div class="controls">
+      <label>Teams <input id="mdTeams" type="number" min="2" max="32"></label>
+      <label>Rounds <input id="mdRounds" type="number" min="1" max="40"></label>
+      <label>Order <select id="mdOrder"><option value="snake">Snake</option><option value="linear">Linear</option></select></label>
+      <label>My pick <select id="mdSlot"></select></label>
+      <label>Players from <select id="mdSource"><option value="board">My Board order</option><option value="rank">Rankings tab (current view)</option></select></label>
+      <button id="mdUndo" title="Take back the last pick">Undo pick</button>
+      <button id="mdReset" class="danger" title="Clear every pick and start over">Restart draft</button>
+      <span class="meta" id="mdMeta"></span>
+    </div>
+    <p class="hint">Make every pick yourself, for every team: the team on the clock is highlighted. Click <b>Draft</b> on a player, or double-click the row. Click a team name to rename it. Picks save on this computer as you go.</p>
+    <div class="md-layout">
+      <div class="md-left">
+        <div class="md-clock" id="mdClock"></div>
+        <div class="controls second">
+          <div class="seg" id="mdPosSeg"></div>
+          <input id="mdSearch" type="search" placeholder="Search player or team…">
+        </div>
+        <div class="table-wrap md-avail"><table id="mdAvail"><thead></thead><tbody></tbody></table></div>
+      </div>
+      <div class="md-right">
+        <h3 class="mt-h">Your team</h3>
+        <div id="mdMine"></div>
+      </div>
+    </div>
+    <h3 class="mt-h">Draft board</h3>
+    <div class="table-wrap"><table class="md-board" id="mdBoard"></table></div>
   </section>
 
   <!-- PROSPECTS -->

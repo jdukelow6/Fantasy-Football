@@ -1002,14 +1002,14 @@ function renderMyTeam() {
       <span class="hint">Lineup strength ${ordinal(me.strength_rank)} of ${n} · starters average ${me.avg_age ?? "–"} years old</span></div>
     <h3 class="mt-h">Position by position</h3>
     <div class="mt-poses">${posCards}</div>
-    <h3 class="mt-h">Trade targets <span class="hint">· weakest positions first · ${L.value_type === "dynasty" ? "dynasty: age and each team's plan (contending or rebuilding) count" : "redraft: only this season counts"}</span></h3>
-    <div class="mt-targets">${targetCards}</div>
     <h3 class="mt-h">Roster ${keeperNote}</h3>
     <div class="table-wrap"><table class="mt-roster"><thead><tr><th class="l">Slot</th><th class="l">Player</th><th class="l">Pos</th><th class="l">Team</th>
       <th class="l" title="Where he went in your league's draft this season">Drafted</th>
       <th>Age</th><th>GP</th><th>PPG</th><th title="Rest-of-season value">Redraft value</th><th title="Age-adjusted multi-year value">Dynasty value</th>
       ${keeperOn ? `<th class="l">Keeper</th>` : ""}</tr></thead>
       <tbody>${rosterRows}</tbody></table></div>
+    <h3 class="mt-h">Trade targets <span class="hint">· weakest positions first · ${L.value_type === "dynasty" ? "dynasty: age and each team's plan (contending or rebuilding) count" : "redraft: only this season counts"}</span></h3>
+    <div class="mt-targets">${targetCards}</div>
     <h3 class="mt-h">League at a glance</h3>
     ${leagueGrid(d, byId)}
     <p class="footnote"><b>Value</b> = fantasy points per game above a replacement-level player (the best one who wouldn't start in this league); 0 is a waiver-wire player.
@@ -1060,6 +1060,127 @@ async function afterLeagueChange(cfg, msg) {
   showLeagueSummary(cfg);
   $("#leagueName").textContent = cfg.name;
   await loadRankings();
+}
+
+// ---------- mock draft: every pick made by hand ----------
+const MD = { mock: null, pos: "ALL", q: "", timer: null };
+const MD_POS = ["ALL", "QB", "RB", "WR", "TE", "K", "DEF"];
+
+function mdDefault() {
+  const teams = S.rosters?.teams || [];
+  const mine = teams.findIndex((t) => t.roster_id === S.rosters?.my_roster_id);
+  return { teams: teams.length || S.leagueTeams || 12, rounds: 15, order: "snake", my_slot: mine >= 0 ? mine + 1 : 1,
+           source: "board", names: teams.map((t) => t.name), picks: [] };
+}
+// Team (0-based) that makes overall pick i.
+function mdSlotOf(i, m = MD.mock) {
+  const round = Math.floor(i / m.teams), k = i % m.teams;
+  return m.order === "snake" && round % 2 ? m.teams - 1 - k : k;
+}
+const mdName = (slot) => MD.mock.names[slot] || `Team ${slot + 1}`;
+const mdPickLabel = (i) => `${Math.floor(i / MD.mock.teams) + 1}.${String(i % MD.mock.teams + 1).padStart(2, "0")}`;
+const mdTotal = () => MD.mock.teams * MD.mock.rounds;
+
+function mdSave() {
+  clearTimeout(MD.timer);
+  MD.timer = setTimeout(() => api("/api/mockdraft", { mock: MD.mock }).catch((e) => ($("#mdMeta").textContent = e.message)), 300);
+}
+
+// Player pool in draft order, with each player's rank overall and at his position.
+function mdPool() {
+  let rows = MD.mock.source === "rank" ? [...(S.data?.rows || [])].filter((r) => r.rank).sort((a, b) => a.rank - b.rank) : S.board;
+  const posN = {};
+  return rows.map((r, i) => ({ player_id: r.player_id, name: r.name, position: r.position, team: r.team,
+    injury_status: r.injury_status, tier: r.tier, ovr: i + 1, posRank: (posN[r.position] = (posN[r.position] || 0) + 1) }));
+}
+
+async function loadMock() {
+  if (!S.board.length) await loadBoard().catch(() => {});
+  if (!MD.mock) {
+    const saved = (await api("/api/mockdraft").catch(() => ({}))).mock;
+    MD.mock = saved ? { ...mdDefault(), ...saved } : mdDefault();
+  }
+  renderMock2();
+}
+
+function renderMock2() {
+  const m = MD.mock, total = mdTotal();
+  m.picks = m.picks.slice(0, total);
+  const pool = mdPool(), byId = Object.fromEntries(pool.map((p) => [p.player_id, p]));
+  // Players drafted earlier may not be in the current pool (e.g. after switching source): keep their names from the board.
+  for (const r of S.board) if (!byId[r.player_id]) byId[r.player_id] = { ...r, ovr: null, posRank: null };
+  const taken = new Set(m.picks);
+  const cur = m.picks.length, done = cur >= total, slot = done ? null : mdSlotOf(cur);
+
+  $("#mdTeams").value = m.teams; $("#mdRounds").value = m.rounds; $("#mdOrder").value = m.order; $("#mdSource").value = m.source;
+  $("#mdSlot").innerHTML = Array.from({ length: m.teams }, (_, s) => `<option value="${s + 1}" ${s + 1 === m.my_slot ? "selected" : ""}>${s + 1}: ${esc(mdName(s))}</option>`).join("");
+  $("#mdPosSeg").innerHTML = MD_POS.map((p) => `<button data-mdpos="${p}" class="${p === MD.pos ? "on" : ""}">${p}</button>`).join("");
+
+  // On the clock, and how far away your next pick is.
+  let myNext = -1;
+  for (let i = cur; i < total; i++) if (mdSlotOf(i) === m.my_slot - 1) { myNext = i; break; }
+  $("#mdClock").innerHTML = done
+    ? `<b>Draft complete.</b> <span class="dim">${total} picks made. Undo to change one, or restart.</span>`
+    : `<span class="md-on${slot === m.my_slot - 1 ? " me" : ""}">On the clock: <b>${esc(mdName(slot))}</b></span>
+       <span class="dim">Pick ${mdPickLabel(cur)} (${ordinal(cur + 1)} overall)</span>
+       ${slot === m.my_slot - 1 ? `<span class="own mine">Your pick</span>` : myNext >= 0 ? `<span class="dim">· your next pick: ${mdPickLabel(myNext)}, ${myNext - cur} pick${myNext - cur === 1 ? "" : "s"} away</span>` : ""}`;
+  $("#mdMeta").textContent = `${cur} of ${total} picks made`;
+
+  // Available players.
+  const q = MD.q.toLowerCase();
+  const avail = pool.filter((p) => !taken.has(p.player_id) && (MD.pos === "ALL" || p.position === MD.pos)
+    && (!q || (p.name || "").toLowerCase().includes(q) || (p.team || "").toLowerCase().includes(q)));
+  $("#mdAvail thead").innerHTML = `<tr><th>#</th><th class="l">Player</th><th class="l">Pos</th><th class="l">Team</th><th class="l">League</th><th></th></tr>`;
+  $("#mdAvail tbody").innerHTML = !pool.length
+    ? `<tr><td colspan="6" class="dim l">No players yet. Sync from Sleeper first${m.source === "rank" ? ", then open the Rankings tab" : ""}.</td></tr>`
+    : avail.slice(0, 200).map((p) => `<tr data-mdpick="${esc(p.player_id)}">
+        <td class="dim">${p.ovr}</td>
+        <td class="l name"><span class="who">${headshot(p.player_id, p.position, p.team)}<span><button type="button" class="linkbtn" data-open="${esc(p.player_id)}">${esc(p.name || p.player_id)}</button>${injBadge(p.injury_status)}</span></span></td>
+        <td class="l">${posBadge(p.position)} <span class="dim small">${p.position}${p.posRank}</span></td>
+        <td class="l dim">${p.position === "DEF" ? "" : teamTag(p.team)}</td>
+        <td class="l">${ownerBadge(p.player_id)}</td>
+        <td><button type="button" class="primary small-btn" data-mddraft="${esc(p.player_id)}" ${done ? "disabled" : ""}>Draft</button></td></tr>`).join("")
+      + (avail.length > 200 ? `<tr><td colspan="6" class="dim l">${avail.length - 200} more: search or filter by position to find them.</td></tr>` : "");
+
+  // Your team so far, by position.
+  const mine = m.picks.map((pid, i) => ({ pid, i })).filter((x) => mdSlotOf(x.i) === m.my_slot - 1);
+  const groups = {};
+  for (const x of mine) { const p = byId[x.pid] || {}; (groups[p.position || "?"] ||= []).push({ ...x, p }); }
+  $("#mdMine").innerHTML = mine.length
+    ? ["QB", "RB", "WR", "TE", "K", "DEF"].concat(Object.keys(groups).filter((k) => !MD_POS.includes(k))).filter((k) => groups[k]).map((k) =>
+        `<div class="md-grp"><div class="md-grp-h">${posBadge(k)} <span class="dim">${groups[k].length}</span></div>
+          ${groups[k].map(({ p, pid, i }) => `<div class="md-mine-row"><span class="dim small">${mdPickLabel(i)}</span>
+            <button type="button" class="linkbtn" data-open="${esc(pid)}">${esc(p.name || pid)}</button> <span class="dim small">${esc(p.team || "")}</span></div>`).join("")}</div>`).join("")
+    : `<p class="hint">You're pick ${m.my_slot}. Your players show up here as you draft them.</p>`;
+
+  // Board grid: rounds down, teams across.
+  const head = `<thead><tr><th class="md-rd">Rd</th>${Array.from({ length: m.teams }, (_, s) =>
+    `<th class="${s === m.my_slot - 1 ? "me" : ""}${s === slot ? " clock" : ""}"><button type="button" class="linkbtn md-name" data-mdrename="${s}" title="Rename">${esc(mdName(s))}</button></th>`).join("")}</tr></thead>`;
+  const body = Array.from({ length: m.rounds }, (_, r) => {
+    const cells = Array(m.teams);
+    for (let k = 0; k < m.teams; k++) {
+      const i = r * m.teams + k, s = mdSlotOf(i), pid = m.picks[i], p = pid ? byId[pid] || { name: pid } : null;
+      cells[s] = `<td class="${s === m.my_slot - 1 ? "me" : ""}${i === cur ? " now" : ""}${p ? " pos-" + esc(p.position || "") : ""}">
+        <span class="md-lbl">${mdPickLabel(i)}</span>${p ? `<button type="button" class="linkbtn" data-open="${esc(pid)}">${esc(p.name)}</button><span class="md-sub">${esc(p.position || "")} · ${esc(p.team || "FA")}</span>` : ""}</td>`;
+    }
+    return `<tr><th class="md-rd">${r + 1}</th>${cells.join("")}</tr>`;
+  }).join("");
+  $("#mdBoard").innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+function mdDraft(pid) {
+  const m = MD.mock;
+  if (m.picks.length >= mdTotal() || m.picks.includes(pid)) return;
+  m.picks.push(pid);
+  if (MD.q) { MD.q = ""; $("#mdSearch").value = ""; }
+  mdSave(); renderMock2();
+}
+function mdSetting(changes) {
+  const m = MD.mock;
+  Object.assign(m, changes);
+  m.my_slot = Math.min(Math.max(1, m.my_slot), m.teams);
+  if (m.picks.length > mdTotal()) m.picks = m.picks.slice(0, mdTotal());
+  mdSave(); renderMock2();
 }
 
 // ---------- prospects (next NFL draft, from ESPN's big board) ----------
@@ -1304,8 +1425,42 @@ function bind() {
     if (t.dataset.view === "board") renderBoard();
     else if (t.dataset.view === "prospects") { if (P.data) renderProspects(); else loadProspects(); }
     else if (t.dataset.view === "myteam") { if (MT.data) renderMyTeam(); loadMyTeam(); }  // league settings may have changed
+    else if (t.dataset.view === "mock") loadMock();
     else renderRankings();
   }));
+
+  // Mock draft
+  const mdNum = (el, key) => el.addEventListener("change", () => {
+    const v = parseInt(el.value, 10);
+    if (!Number.isFinite(v)) return renderMock2();
+    const lim = key === "teams" ? [2, 32] : [1, 40];
+    const n = Math.min(lim[1], Math.max(lim[0], v));
+    if (MD.mock.picks.length > 0 && key === "teams" && n !== MD.mock.teams
+        && !confirm("Changing the number of teams reshuffles who made each pick. Keep going?")) return renderMock2();
+    mdSetting({ [key]: n });
+  });
+  mdNum($("#mdTeams"), "teams"); mdNum($("#mdRounds"), "rounds");
+  $("#mdOrder").addEventListener("change", (e) => mdSetting({ order: e.target.value }));
+  $("#mdSlot").addEventListener("change", (e) => mdSetting({ my_slot: +e.target.value }));
+  $("#mdSource").addEventListener("change", (e) => mdSetting({ source: e.target.value }));
+  $("#mdUndo").addEventListener("click", () => { if (MD.mock.picks.length) { MD.mock.picks.pop(); mdSave(); renderMock2(); } });
+  $("#mdReset").addEventListener("click", () => {
+    if (!MD.mock.picks.length || confirm("Clear all picks and start the draft over?")) mdSetting({ picks: [] });
+  });
+  $("#mdSearch").addEventListener("input", (e) => { MD.q = e.target.value; renderMock2(); });
+  $("#view-mock").addEventListener("click", (e) => {
+    const pos = e.target.closest("[data-mdpos]"); if (pos) { MD.pos = pos.dataset.mdpos; return renderMock2(); }
+    const d = e.target.closest("[data-mddraft]"); if (d) return mdDraft(d.dataset.mddraft);
+    const o = e.target.closest("[data-open]"); if (o) return openPlayer(o.dataset.open);
+    const rn = e.target.closest("[data-mdrename]");
+    if (rn) {
+      const s = +rn.dataset.mdrename, name = prompt("Team name", mdName(s));
+      if (name != null) { const names = [...MD.mock.names]; names[s] = name.trim(); mdSetting({ names }); }
+    }
+  });
+  $("#mdAvail").addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("[data-mdpick]"); if (tr) mdDraft(tr.dataset.mdpick);
+  });
   $("#syncBtn").addEventListener("click", () => startSync());
   $("#emptySync").addEventListener("click", () => startSync());
   $("#modeSeg").addEventListener("click", (e) => {

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Football Analyzer</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">🏈</span>
+    <div>
+      <h1>Fantasy Football Analyzer</h1>
+      <div class="sub" id="nflState">Loading…</div>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="rankings" role="tab">Rankings</button>
+    <button class="tab" data-view="board" role="tab">My Board</button>
+    <button class="tab" data-view="myteam" role="tab">My Team</button>
+    <button class="tab" data-view="prospects" role="tab">Prospects</button>
+  </nav>
+  <div class="actions">
+    <button class="chip" id="leagueBtn" title="Scoring and roster settings">League: <b id="leagueName">…</b></button>
+    <div class="sync">
+      <select id="syncSeason" aria-label="Season to sync"></select>
+      <button class="primary" id="syncBtn">Sync from Sleeper</button>
+    </div>
+  </div>
+</header>
+<div class="progress hidden" id="progress"><div class="bar" id="progressBar"></div><span id="progressText"></span></div>
+
+<main>
+  <!-- RANKINGS -->
+  <section id="view-rankings" class="view">
+    <div class="controls">
+      <div class="seg" id="modeSeg">
+        <button data-mode="season" class="on">Season stats</button>
+        <button data-mode="proj">Projections</button>
+      </div>
+      <label>Season <select id="season"></select></label>
+      <label>Weeks <select id="weekFrom"></select> – <select id="weekTo"></select></label>
+      <div class="quick" id="quickWeeks"></div>
+      <label class="season-only">Rank by
+        <select id="metric"><option value="total">Total points</option><option value="ppg">Points per game</option></select>
+      </label>
+      <label class="season-only">Min games <input id="minGames" type="number" min="1" max="18" value="1"></label>
+    </div>
+    <div class="controls second">
+      <div class="seg" id="posSeg"></div>
+      <input id="search" type="search" placeholder="Search player or team…">
+      <select class="avail-sel hidden" data-avail aria-label="Show players by league ownership">
+        <option value="">All players</option><option value="available">Available</option>
+        <option value="mine">My team</option><option value="taken">On other teams</option>
+      </select>
+      <span class="meta" id="rankMeta"></span>
+    </div>
+    <div class="empty hidden" id="emptyState">
+      <h2>No data yet</h2>
+      <p>Pull this season's stats and projections from Sleeper. They're saved on this computer, so later syncs only fetch what's new.</p>
+      <button class="primary big" id="emptySync">Sync from Sleeper</button>
+    </div>
+    <div class="table-wrap">
+      <table id="rankTable">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      <b>VOR</b> (value over replacement) = points minus the best player at that position who wouldn't start in your league.
+      Overall rank sorts by VOR, so it works across positions. <b>Tiers</b> split each position at its biggest point gaps.
+      <b>±</b> = standard deviation of weekly points (lower is steadier).
+      <b>SoS</b> = rest-of-season strength of schedule for that player's position: 1 = easiest (opponents allow the most fantasy points), 32 = hardest.
+      <b>Athl.</b> = athleticism 0–100 from NFL Combine drills (speed, explosiveness, agility) plus build for the position (tall QBs and WRs, compact heavy RBs, big TEs), compared with every player at the position since 2000, minus points for age past the position's athletic peak. "–" = no combine results.
+    </p>
+  </section>
+
+  <!-- MY BOARD -->
+  <section id="view-board" class="view hidden">
+    <div class="controls">
+      <div class="seg" id="boardPosSeg"></div>
+      <input id="boardSearch" type="search" placeholder="Find a player or team…">
+      <select class="avail-sel hidden" data-avail aria-label="Show players by league ownership">
+        <option value="">All players</option><option value="available">Available</option>
+        <option value="mine">My team</option><option value="taken">On other teams</option>
+      </select>
+      <select id="boardFlag" aria-label="Show players by flag">
+        <option value="">All flags</option>
+        <option value="any">Any flag</option>
+        <option value="green">Green flags</option>
+        <option value="red">Red flags</option>
+        <option value="sleep">Sleepers (Zzz)</option>
+        <option value="none">No flag</option>
+      </select>
+      <button id="resetBoard" class="danger">Reset to computed order</button>
+      <span class="meta" id="boardMeta"></span>
+    </div>
+    <p class="hint">Every ranked player is on your board, starting in computed full-season order. Type a new number in the rank box to move a player straight there, drag rows, or use ↑ ↓.
+      <b>⊤</b> starts a new tier at that player. Click the flag to cycle it: no flag → red → green → no flag. Click <b>Zzz</b> to mark a sleeper. Click a player's name to open the profile, where you can rate the player with stars. <b>Δ</b> compares your rank to the computed rank from the Rankings tab. Changes save automatically.</p>
+    <ol class="board" id="board"></ol>
+    <div class="empty hidden" id="boardEmpty">
+      <h2>No players yet</h2>
+      <p>Sync from Sleeper first. Your board fills with every ranked player automatically.</p>
+    </div>
+  </section>
+
+  <!-- MY TEAM -->
+  <section id="view-myteam" class="view hidden">
+    <div class="controls">
+      <label>Team <select id="mtTeam"></select></label>
+      <label>League type <select id="mtType"></select></label>
+      <button id="mtRefresh" title="Fetch the latest rosters from Sleeper">Refresh rosters</button>
+      <span class="meta" id="mtMeta"></span>
+    </div>
+    <div class="empty hidden" id="mtEmpty">
+      <h2>Connect your Sleeper league</h2>
+      <p>My Team reads every roster in your league to rate your team at each position and find trade partners.</p>
+      <button class="primary big" id="mtConnect">Connect a league</button>
+    </div>
+    <div id="mtBody"></div>
+  </section>
+
+  <!-- PROSPECTS -->
+  <section id="view-prospects" class="view hidden">
+    <div class="controls">
+      <div class="seg" id="prospViewSeg">
+        <button data-pview="board" class="on">Big board</button>
+        <button data-pview="mock">Mock draft</button>
+      </div>
+      <div class="seg" id="prospPosSeg"></div>
+      <select id="prospConf" aria-label="Conference"><option value="">All conferences</option></select>
+      <input id="prospSearch" type="search" placeholder="Search player or school…">
+      <button id="prospRefresh" title="Fetch the latest big board and standings from ESPN">Refresh</button>
+      <span class="meta" id="prospMeta"></span>
+    </div>
+    <div class="empty hidden" id="prospEmpty"><h2>Loading prospects…</h2><p>The first load fetches ESPN's big board, college stats and conferences. It takes about 10 seconds; after that it's saved on this computer.</p></div>
+    <div class="table-wrap" id="prospBoardWrap">
+      <table id="prospTable"><thead></thead><tbody></tbody></table>
+    </div>
+    <div id="mockWrap" class="mock hidden"></div>
+    <p class="footnote" id="prospNote">
+      <b>#</b> = ESPN's big board rank. <b>Fan.</b> = rank among QB, RB, WR and TE only, for dynasty rookie drafts.
+      Stats are from the latest college regular season.
+      <b>Athl.</b> = the same 0–100 athleticism score as Rankings. Until the NFL Combine (late February) only height and weight are known, so it shows the <i>build</i> score alone; speed, jumps and agility are added once the results are published.
+      <b>Potential</b> = your own call, set in each prospect's profile.
+      <b>Proj. pick</b> comes from this app's mock draft: the draft order follows current NFL standings (teams in playoff position pick 19–32), and each team takes the best player left on ESPN's board unless it doesn't need the position: a QB in rounds 1–2 when its starter is a top-14 fantasy QB, or a second player at a position it already took. Traded picks aren't included, so treat landing spots as a rough guide.
+    </p>
+  </section>
+</main>
+
+<!-- PLAYER MODAL -->
+<dialog id="playerDlg">
+  <form method="dialog" class="dlg-close"><button aria-label="Close">✕</button></form>
+  <div id="playerBody"></div>
+</dialog>
+
+<!-- LEAGUE MODAL -->
+<dialog id="leagueDlg">
+  <form method="dialog" class="dlg-close"><button aria-label="Close">✕</button></form>
+  <h2>League settings</h2>
+  <p class="hint">Scoring and roster slots drive the points, VOR and tiers.</p>
+  <fieldset>
+    <legend>Connect your Sleeper league</legend>
+    <p class="hint">Brings in your league's scoring, starting lineup and every team's roster, so you can see who owns each player and who's available.</p>
+    <div class="row"><input id="sleeperUser" placeholder="Your Sleeper username" autocomplete="username"><button id="findLeagues">Find my leagues</button></div>
+    <div id="leagueList" class="league-list"></div>
+    <p class="hint small">Or paste a league ID: the long number in the league's URL on sleeper.com.</p>
+    <div class="row"><input id="leagueId" placeholder="e.g. 1048293746512345678" inputmode="numeric"><button id="importLeague" class="primary">Connect</button></div>
+    <div id="myTeamBox" class="hidden">
+      <div class="row">
+        <label>Your team <select id="myTeam"></select></label>
+        <button id="refreshRosters">Refresh rosters</button>
+        <span class="hint small" id="rosterAge"></span>
+      </div>
+      <div id="leagueTeams" class="league-teams"></div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Or use a standard format</legend>
+    <div class="row">
+      <label>Scoring <select id="presetSel"></select></label>
+      <label>Teams <input id="teamsInput" type="number" min="2" max="32"></label>
+    </div>
+    <div class="slots" id="slots"></div>
+    <button id="savePreset" class="primary">Save</button>
+  </fieldset>
+  <p class="msg" id="leagueMsg"></p>
+  <div id="leagueSummary" class="hint"></div>
+</dialog>
+
+<div id="tooltip" class="tooltip hidden" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

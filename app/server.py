@@ -1,0 +1,467 @@
+"""Local web server for the Fantasy Football analyzer.
+
+Run:  python app/server.py   then open http://127.0.0.1:8765
+Only listens on this computer (127.0.0.1).
+"""
+import json
+import mimetypes
+import os
+import sys
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import athletic  # noqa: E402
+import db  # noqa: E402
+import images  # noqa: E402
+import league  # noqa: E402
+import prospects  # noqa: E402
+import rankings  # noqa: E402
+import sync  # noqa: E402
+import trade  # noqa: E402
+import teams  # noqa: E402
+import weather  # noqa: E402
+
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("FF_PORT", "8765"))
+STATIC_DIR = os.path.join(db.ROOT, "static")
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+
+class ApiError(Exception):
+    def __init__(self, message, code=400):
+        super().__init__(message)
+        self.code = code
+
+
+def _int(q, key, default):
+    try:
+        return int(q.get(key, [default])[0])
+    except (TypeError, ValueError):
+        raise ApiError(f"'{key}' must be a number")
+
+
+def _str(q, key, default=None):
+    return q.get(key, [default])[0]
+
+
+FLAGS = ("green", "red", "sleep")  # My Board flags: green flag, red flag, sleeper (zzz)
+POTENTIALS = ("elite", "star", "flex", "backup")  # player profile: your view of the player's ceiling
+
+
+def _clean_ratings(ratings):
+    """Keep only whole-number 1-5 star ratings with short category keys."""
+    if not isinstance(ratings, dict):
+        return {}
+    out = {}
+    for k, v in ratings.items():
+        if isinstance(k, str) and len(k) <= 40 and isinstance(v, (int, float)) and 1 <= v <= 5:
+            out[k] = int(v)
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "FFAnalyzer/0.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    # ---- helpers -------------------------------------------------------
+    def _send(self, code, body, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
+
+    def _read_json(self):
+        # Requiring a JSON content type means another website can't post here
+        # without a CORS preflight, which this server never approves.
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            raise ApiError("Expected application/json", 415)
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            return json.loads(raw or b"{}")
+        except json.JSONDecodeError:
+            raise ApiError("Invalid JSON")
+
+    def _guard_host(self):
+        # Blocks DNS-rebinding: only answer requests addressed to this machine.
+        if self.headers.get("Host") not in ALLOWED_HOSTS:
+            self._send(403, b"Forbidden", "text/plain")
+            return False
+        return True
+
+    def _dispatch(self, routes):
+        if not self._guard_host():
+            return
+        url = urlparse(self.path)
+        q = parse_qs(url.query)
+        try:
+            for prefix, fn in routes:
+                if url.path == prefix or (prefix.endswith("/") and url.path.startswith(prefix)):
+                    return fn(url.path, q)
+            if self.command == "GET":
+                return self._static(url.path)
+            raise ApiError("Not found", 404)
+        except ApiError as e:
+            self._json({"error": str(e)}, e.code)
+        except Exception as e:
+            traceback.print_exc()
+            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+    def _static(self, path):
+        rel = "index.html" if path in ("", "/") else path.lstrip("/")
+        full = os.path.normpath(os.path.join(STATIC_DIR, rel))
+        if not full.startswith(STATIC_DIR + os.sep) or not os.path.isfile(full):
+            raise ApiError("Not found", 404)
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype.endswith("javascript"):
+            ctype += "; charset=utf-8"
+        with open(full, "rb") as f:
+            self._send(200, f.read(), ctype)
+
+    # ---- routes --------------------------------------------------------
+    def do_GET(self):
+        self._dispatch([
+            ("/api/status", self.get_status),
+            ("/api/sync/progress", lambda p, q: self._json(sync.PROGRESS)),
+            ("/api/league", lambda p, q: self._json({"config": league.get_config(),
+                                                     "presets": {k: v["label"] for k, v in league.PRESETS.items()},
+                                                     "slots": league.sleeper.FANTASY_POSITIONS + list(league.FLEX_SLOTS)})),
+            ("/api/league/find", self.get_league_find),
+            ("/api/league/rosters", lambda p, q: self._json({"rosters": league.get_rosters()})),
+            ("/api/rankings", self.get_rankings),
+            ("/api/player/", self.get_player),
+            ("/api/myboard", self.get_board),
+            ("/api/weather/", self.get_weather),
+            ("/api/matchup/", self.get_matchup),
+            ("/api/prospects", self.get_prospects),
+            ("/api/myteam", self.get_myteam),
+            ("/img/", self.get_image),
+        ])
+
+    def get_image(self, path, q):
+        # /img/player/<sleeper id>  or  /img/team/<abbr>
+        parts = path.strip("/").split("/")
+        found = images.get(parts[1], parts[2]) if len(parts) == 3 else None
+        if not found:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            return
+        body, ctype = found
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        self._dispatch([
+            ("/api/sync", self.post_sync),
+            ("/api/league/import", self.post_league_import),
+            ("/api/league/myteam", self.post_league_myteam),
+            ("/api/league/rosters/refresh", self.post_rosters_refresh),
+            ("/api/league", self.post_league),
+            ("/api/myboard/reset", self.post_board_reset),
+            ("/api/prospects/potential", self.post_prospect_potential),
+            ("/api/league/type", self.post_league_type),
+            ("/api/myboard", self.post_board),
+        ])
+
+    def get_status(self, path, q):
+        try:
+            state = sync.get_state()
+            state_error = None
+        except Exception as e:
+            state, state_error = db.get_setting("nfl_state"), str(e)
+        self._json({
+            "state": state,
+            "state_error": state_error,
+            "seasons": sync.synced_seasons(),
+            "players_synced": db.get_sync("players"),
+            "progress": sync.PROGRESS,
+            "league": league.get_config()["name"],
+        })
+
+    def post_sync(self, path, q):
+        body = self._read_json()
+        started = sync.run_sync(season=body.get("season"), force=bool(body.get("force")))
+        self._json({"started": started, "progress": sync.PROGRESS})
+
+    def get_rankings(self, path, q):
+        mode = _str(q, "mode", "season")
+        season = _str(q, "season") or (db.get_setting("nfl_state") or {}).get("season")
+        if not season:
+            raise ApiError("No data yet: sync first")
+        wf, wt = _int(q, "from", 1), _int(q, "to", 18)
+        if wf > wt:
+            wf, wt = wt, wf
+        if mode == "proj":
+            result = rankings.projection_rankings(season, wf, wt)
+        else:
+            result = rankings.season_rankings(season, wf, wt, metric=_str(q, "metric", "total"),
+                                              min_games=_int(q, "min_games", 1))
+        self._add_sos(result, season)
+        self._add_team_weeks(result, season)
+        try:
+            athletic.scores_for(result["rows"])
+        except Exception as e:  # combine data unreachable: rankings still work
+            result["meta"]["athl_error"] = str(e)
+        self._json(result)
+
+    def get_prospects(self, path, q):
+        """Next NFL draft's college prospects plus the app's projected mock draft."""
+        season = (db.get_setting("nfl_state") or {}).get("season")
+        if not season:
+            raise ApiError("No data yet: sync first")
+        season = int(season)
+        year = season + 1
+        if _str(q, "refresh"):
+            prospects.board(year, force=True)
+        try:
+            result = prospects.mock_draft(season, year)
+        except Exception as e:
+            # Standings unreachable: still show the big board, without projected picks.
+            try:
+                data = prospects.board(year)
+            except Exception as e2:
+                raise ApiError(f"Couldn't load the {year} prospects from ESPN: {e2}", 502)
+            result = {**data, "season": season, "order": [], "picks": [], "mock_error": str(e)}
+        with db.connect() as conn:
+            notes = {r["prospect_id"]: r["potential"] for r in conn.execute("SELECT prospect_id, potential FROM prospect_notes")}
+        players = []
+        for p in result["players"]:
+            try:
+                a = athletic.prospect_score(p["name"], p["position"], p.get("height"), p.get("weight"), year)
+            except Exception:
+                a = None
+            players.append({**p, "athletic": a, "athl": a and a["score"], "potential": notes.get(p["id"])})
+        self._json({**result, "players": players})
+
+    def get_myteam(self, path, q):
+        """Your team in the connected Sleeper league, position needs and trade targets."""
+        state = db.get_setting("nfl_state") or {}
+        season = state.get("season")
+        if not season:
+            raise ApiError("No data yet: sync first")
+        week = int(state.get("week") or 0) if state.get("season_type") == "regular" else 0
+        self._json(trade.analyze(season, week))
+
+    def post_league_type(self, path, q):
+        body = self._read_json()
+        try:
+            league.set_league_type(body.get("type"))
+        except ValueError as e:
+            raise ApiError(str(e))
+        self._json({"ok": True})
+
+    def post_prospect_potential(self, path, q):
+        body = self._read_json()
+        pid, pot = str(body.get("id") or ""), body.get("potential")
+        if not pid.isdigit():
+            raise ApiError("Missing prospect id")
+        if pot is not None and pot not in POTENTIALS:
+            raise ApiError("Unknown potential")
+        with db.connect() as conn:
+            if pot:
+                conn.execute("INSERT OR REPLACE INTO prospect_notes(prospect_id, potential) VALUES(?, ?)", (pid, pot))
+            else:
+                conn.execute("DELETE FROM prospect_notes WHERE prospect_id=?", (pid,))
+        self._json({"id": pid, "potential": pot})
+
+    def _add_team_weeks(self, result, season):
+        """Per team: bye weeks and completed weeks, so sparklines can mark byes and missed games."""
+        try:
+            sched = teams.schedule(season)
+        except Exception:
+            return
+        info = {}
+        for g in sched:
+            for side in ("home", "away"):
+                t = info.setdefault(g[side], {"played": set(), "done": []})
+                t["played"].add(g["week"])
+                if g.get("status") == "complete":
+                    t["done"].append(g["week"])
+        result["meta"]["team_weeks"] = {
+            t: {"bye": [w for w in range(1, 19) if w not in v["played"]], "done": sorted(v["done"])}
+            for t, v in info.items()
+        }
+
+    def _add_sos(self, result, season):
+        """Attach rest-of-season strength of schedule to each row (current season only)."""
+        state = db.get_setting("nfl_state") or {}
+        if str(season) != str(state.get("season")) or state.get("season_type") != "regular":
+            return
+        try:
+            table = teams.sos_table(season)
+        except Exception as e:  # schedule unreachable: rankings still work
+            result["meta"]["sos_error"] = str(e)
+            return
+        for r in result["rows"]:
+            s = table.get(r["position"], {}).get(r.get("team"))
+            if s:
+                r["sos_rank"], r["sos_pct"] = s["rank"], s["vs_avg_pct"]
+        result["meta"]["sos_teams"] = max((len(v) for v in table.values()), default=32)
+
+    def get_matchup(self, path, q):
+        pid = path[len("/api/matchup/"):]
+        with db.connect() as conn:
+            p = conn.execute("SELECT team, position FROM players WHERE player_id=?", (pid,)).fetchone()
+        if not p:
+            raise ApiError("Unknown player", 404)
+        state = sync.get_state()
+        if state.get("season_type") != "regular":
+            self._json({"available": False, "message": "No regular-season games coming up."})
+            return
+        self._json(teams.matchup(p["team"], p["position"], state["season"]))
+
+    def get_player(self, path, q):
+        pid = path[len("/api/player/"):]
+        season = _str(q, "season") or (db.get_setting("nfl_state") or {}).get("season")
+        d = rankings.player_detail(pid, season)
+        p = d.get("player") or {}
+        try:
+            d["athletic"] = athletic.score(pid, p.get("position"), p.get("age"))
+            d["body"] = athletic.body(pid)
+        except Exception:
+            d["athletic"], d["body"] = None, None
+        self._json(d)
+
+    def get_weather(self, path, q):
+        team = path[len("/api/weather/"):].upper()
+        if team and not team.isalpha():
+            raise ApiError("Bad team")
+        state = sync.get_state()
+        if state.get("season_type") != "regular":
+            self._json({"game": None, "message": "No regular-season games coming up."})
+            return
+        self._json(weather.game_weather(team, state["season"], state["week"]))
+
+    def post_league(self, path, q):
+        cfg = league.save_config(self._read_json())
+        if cfg.get("source") != "sleeper":
+            db.set_setting("league_rosters", None)  # a standard format has no league rosters
+        self._json({"config": cfg})
+
+    def post_league_import(self, path, q):
+        body = self._read_json()
+        try:
+            cfg = league.import_sleeper_league(body.get("league_id"), body.get("user_id"))
+        except ValueError as e:
+            raise ApiError(str(e), 400)
+        self._json({"config": cfg, "rosters": league.get_rosters()})
+
+    def get_league_find(self, path, q):
+        season = _str(q, "season") or sync.get_state().get("season")
+        try:
+            self._json(league.find_leagues(_str(q, "username", ""), season))
+        except ValueError as e:
+            raise ApiError(str(e), 404)
+
+    def post_league_myteam(self, path, q):
+        rid = self._read_json().get("roster_id")
+        rosters = league.get_rosters() or {}
+        if rid not in (None, "") and int(rid) not in {t["roster_id"] for t in rosters.get("teams", [])}:
+            raise ApiError("That team isn't in the connected league")
+        league.set_my_team(rid)
+        self._json({"rosters": league.get_rosters()})
+
+    def post_rosters_refresh(self, path, q):
+        self._read_json()
+        league.refresh_rosters()
+        self._json({"rosters": league.get_rosters()})
+
+    def _default_order(self):
+        """Every ranked player for the current season (full-season totals), best first."""
+        state = db.get_setting("nfl_state") or {}
+        season = state.get("season")
+        if not season:
+            return []
+        result = rankings.season_rankings(season, 1, sync.weeks_played(state, season) or 18)
+        return [r["player_id"] for r in result["rows"] if r.get("rank")]
+
+    def _fill_board(self, reset=False):
+        """The board always holds every ranked player. An empty board (or a reset)
+        is filled in computed order with one tier per draft round for the first
+        15 rounds; players new since then are added at the bottom."""
+        order = self._default_order()
+        teams_n = int(league.get_config()["teams"])
+        with db.connect() as conn:
+            if reset:
+                conn.execute("DELETE FROM my_rankings")
+            have = {r["player_id"]: r["tier"] for r in conn.execute("SELECT player_id, tier FROM my_rankings")}
+            start = conn.execute("SELECT COALESCE(MAX(rank), 0) FROM my_rankings").fetchone()[0]
+            last_tier = conn.execute("SELECT tier FROM my_rankings ORDER BY rank DESC LIMIT 1").fetchone()
+            new = [pid for pid in order if pid not in have]
+            rows = []
+            for i, pid in enumerate(new):
+                if have:  # adding to an existing board: append to the bottom tier
+                    tier = last_tier[0] if last_tier else 1
+                else:
+                    tier = min(i // teams_n + 1, 16)
+                rows.append((pid, start + i + 1, tier, ""))
+            conn.executemany("INSERT INTO my_rankings(player_id, rank, tier, note) VALUES(?,?,?,?)", rows)
+        return len(rows)
+
+    def get_board(self, path, q):
+        self._fill_board()
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT m.player_id, m.rank, m.tier, m.note, m.ratings, m.flag, m.potential, p.full_name AS name, p.position, p.team, "
+                "p.injury_status FROM my_rankings m LEFT JOIN players p USING(player_id) ORDER BY m.rank"
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["ratings"] = json.loads(d["ratings"]) if d["ratings"] else {}
+            out.append(d)
+        self._json({"rows": out})
+
+    def post_board_reset(self, path, q):
+        self._read_json()
+        self._json({"added": self._fill_board(reset=True)})
+
+    def post_board(self, path, q):
+        rows = self._read_json().get("rows", [])
+        if not isinstance(rows, list):
+            raise ApiError("'rows' must be a list")
+        with db.connect() as conn:
+            conn.execute("DELETE FROM my_rankings")
+            conn.executemany(
+                "INSERT OR REPLACE INTO my_rankings(player_id, rank, tier, note, ratings, flag, potential) VALUES(?,?,?,?,?,?,?)",
+                [(str(r["player_id"]), i + 1, int(r.get("tier") or 1), str(r.get("note") or "")[:500],
+                  json.dumps(_clean_ratings(r.get("ratings"))),
+                  r.get("flag") if r.get("flag") in FLAGS else None,
+                  r.get("potential") if r.get("potential") in POTENTIALS else None)
+                 for i, r in enumerate(rows) if r.get("player_id")],
+            )
+        self._json({"saved": len(rows)})
+
+
+def main():
+    db.init()
+    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    url = f"http://{HOST}:{PORT}"
+    print(f"Fantasy Football Analyzer running at {url}  (Ctrl+C to stop)")
+    if "--no-browser" not in sys.argv:
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+
+
+if __name__ == "__main__":
+    main()

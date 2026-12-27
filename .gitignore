@@ -1,0 +1,13 @@
+# Local data: your database (league, board, ratings), downloaded files and image cache.
+# The app recreates all of it on first run.
+data/
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

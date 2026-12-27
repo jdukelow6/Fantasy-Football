@@ -1,0 +1,55 @@
+# Fantasy Football Analyzer
+
+A local fantasy football analysis app. It pulls NFL data from the public Sleeper API, saves it in a SQLite database on this computer (`data/fantasy.db`), and serves the app at http://127.0.0.1:8765. It only listens on this computer.
+
+It needs Python 3.10 or newer. The only add-on is `certifi` (`python -m pip install certifi`), an up-to-date certificate bundle. Without it, some secure sites, including the weather service, fail with "certificate has expired" on Windows.
+
+## Matchups and strength of schedule
+
+Built from the stored weekly stats, using your league's scoring:
+
+- **Points allowed by position:** how many fantasy points each defense gives up per game to QBs, RBs, WRs, TEs, kickers and team defenses. It matches Sleeper's own figures to within 0.2 points per game.
+- **Strength of schedule (SoS):** the average points allowed by a team's remaining opponents to that player's position, ranked 1 (easiest) to 32 (hardest). It appears as a column in Rankings and in each player's window with a week-by-week breakdown. The schedule comes from Sleeper and is refreshed every 6 hours.
+- **Next opponent:** points allowed to every position, plus that team's offensive and defensive per-game stats with league ranks.
+
+## Game-day weather
+
+Each player's window shows their team's next game, with kickoff time and stadium from ESPN's public scoreboard. It also shows the forecast from kickoff through about 3 hours in: temperature, feels-like, wind and gusts, and chance of rain or snow, from [Open-Meteo](https://open-meteo.com) (free, no key). A short note flags fantasy-relevant conditions: wind of 15 mph or more, rain, snow, or 20°F or below. Indoor stadiums are marked as unaffected. Forecasts are available about 15 days ahead and are cached for an hour; they aren't saved to the database.
+
+## Run it
+
+Double-click `start.bat`, or run:
+
+```
+python app/server.py
+```
+
+The first time, click **Sync from Sleeper** to download the season. Later syncs only fetch new weeks (plus the last two weeks again, to pick up stat corrections) and refresh projections.
+
+## Rankings
+
+- **Season stats**: rank by total points or points per game over any range of weeks, with last-3-week average, consistency (±), snap share, and position stat columns.
+- **Projections**: Sleeper's weekly projections for this week, next week or rest of season, scored with your league's rules.
+- **League scoring**: Standard, Half PPR or PPR presets with your roster slots, or import an actual Sleeper league by ID. Points are recalculated from raw stats, so custom scoring (TE premium, 6-point pass TDs, and so on) works.
+- **VOR and tiers**: value over replacement uses your league's team count and starting slots (flex included) so players compare across positions. Tiers split each position at its biggest scoring gaps.
+- **My Board**: your own rankings. Fill it from the computed rankings, drag to reorder, add tier breaks and notes, and see how far you differ from the computed rank.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `app/sleeper.py` | Sleeper API client |
+| `app/sync.py` | Downloads players, weekly stats and projections into the database |
+| `app/league.py` | Scoring presets, roster slots, Sleeper league import |
+| `app/teams.py` | Points allowed by position, strength of schedule, team offense/defense stats |
+| `app/weather.py` | Next game (ESPN), stadium locations, forecast (Open-Meteo) |
+| `app/rankings.py` | Points, VOR, tiers, player detail |
+| `app/server.py` | Local web server and JSON API |
+| `static/` | The browser interface |
+| `data/fantasy.db` | Your local data (created on first run) |
+| `app/images.py` | Player headshots and team logos from Sleeper's image server (sleepercdn.com), downloaded the first time each is shown |
+| `app/athletic.py` | Athleticism score (0-100) from nflverse NFL Combine results (speed, jumps, agility, and build for the position), linked to Sleeper IDs with the DynastyProcess player-ID map, adjusted for age. Both files are saved in `data/` and refreshed weekly. |
+| `app/trade.py` | My Team tab: your roster in the connected Sleeper league, each position ranked against the league, every team's needs and surpluses, and trade targets with suggested offers. Uses redraft or dynasty values depending on the league type (from Sleeper, or chosen on the tab). |
+| `app/prospects.py` | Prospects tab: the next NFL draft's college prospects from ESPN's big board (rank, school, conference, class, size, college stats, scouting report) and the app's projected mock draft from current NFL standings. Saved in `data/prospects_<year>.json`, refreshed daily. |
+| `app/schemes.json` | Each team's base defensive front, main coverage and blitz rate, shown in player profiles for the next opponent. Edited by hand: the app re-reads it on change. |
+| `data/img/` | Saved headshots and logos. Delete the folder to download fresh copies. |

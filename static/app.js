@@ -792,7 +792,7 @@ function renderBoard() {
       <span><span class="handle" aria-hidden="true">⋮⋮</span> ${headshot(r.player_id, r.position, r.team)}<button type="button" class="linkbtn" data-open="${esc(r.player_id)}" title="Open profile and ratings">${esc(r.name || r.player_id)}</button>${injBadge(r.injury_status)} <span class="dim">${r.position === "DEF" ? esc(r.team || "") : teamTag(r.team)} · ${esc(r.position)}${posCount[r.position]}</span> ${ownerBadge(r.player_id)}</span>
       <span class="dim" title="Computed rank in the current Rankings view">${theirs ? (S.boardPos === "ALL" ? "#" : r.position) + theirs : "–"}</span>
       <span class="${dcls}" title="Positive = you rank this player higher than the computed rankings">Δ ${dtxt}</span>
-      ${flagButtons(i, r.flag)}
+      <span class="flagcell">${flagButtons(i, r.flag)}${keeperButton(r.player_id, true)}</span>
       <input class="note" data-note="${i}" value="${esc(r.note || "")}" placeholder="Note…">
       <span class="btns"><button data-up="${i}" title="Move up">↑</button><button data-down="${i}" title="Move down">↓</button><button data-tier="${i}" title="Start a new tier here">⊤</button></span>
     </li>`);
@@ -871,18 +871,21 @@ function draftTag(pid) {
 const isKeeper = (pid) => !!S.rosters?.keeper?.players?.includes(pid);
 const keeperMark = (pid) => isKeeper(pid) ? ` <span class="keeper-mark" title="You've marked him as a keeper">Keeper</span>` : "";
 // On/off button, only for your own players in a keeper league.
-function keeperButton(pid) {
+// compact = the small "K" toggle used on My Board next to the flag and Zzz.
+function keeperButton(pid, compact = false) {
   const k = S.rosters?.keeper;
-  if (!k?.enabled || ownership(pid) !== "mine") return "";
+  if (!k?.enabled) return "";
+  if (ownership(pid) !== "mine") return compact ? `<span class="keeper-btn compact blank" aria-hidden="true"></span>` : "";
   const on = isKeeper(pid);
-  return `<button type="button" class="keeper-btn${on ? " on" : ""}" data-keeper="${esc(pid)}" aria-pressed="${on}"
-    title="${on ? "Keeping him. Click to turn off" : "Click to mark as a keeper"}${k.max ? ` (${k.players.length} of ${k.max} used)` : ""}">Keeper: ${on ? "On" : "Off"}</button>`;
+  const title = `${on ? "Keeper: on. Click to turn off" : "Keeper: off. Click to keep him"}${k.max ? ` (${k.players.length} of ${k.max} used)` : ""}`;
+  return `<button type="button" class="keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}" data-keeper="${esc(pid)}"${compact ? ` data-kv="compact"` : ""} aria-pressed="${on}"
+    title="${title}" aria-label="${title}">${compact ? "K" : `Keeper: ${on ? "On" : "Off"}`}</button>`;
 }
 async function toggleKeeper(pid) {
   try {
     const r = await api("/api/league/keeper", { player_id: pid, on: !isKeeper(pid) });
     rosterChanged(r.rosters);
-    document.querySelectorAll(`[data-keeper="${CSS.escape(pid)}"]`).forEach((b) => (b.outerHTML = keeperButton(pid)));
+    document.querySelectorAll(`[data-keeper="${CSS.escape(pid)}"]`).forEach((b) => (b.outerHTML = keeperButton(pid, b.dataset.kv === "compact")));
   } catch (e) { alert(e.message); }
 }
 const availMatch = (pid) => !S.avail || ownership(pid) === S.avail;

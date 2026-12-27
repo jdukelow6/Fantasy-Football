@@ -176,6 +176,10 @@ dialog.wide { width: min(980px, 96vw); }
 .keeper-mark { display: inline-block; vertical-align: middle; margin-left: 4px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; border: 1px solid #b8860b; }
 .keeper-btn { font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
 .keeper-btn.on { background: #b8860b; border-color: #b8860b; color: #fff; font-weight: 700; }
+.flagcell { display: inline-flex; align-items: center; gap: 4px; }
+.keeper-btn.compact { width: 28px; height: 28px; padding: 0; border-radius: 6px; font-weight: 700; font-size: 13px; color: var(--muted); }
+.keeper-btn.compact.on { color: #fff; }
+.keeper-btn.compact.blank { display: inline-block; border: none; background: none; }
 @media (prefers-color-scheme: dark) {
   .dpick.kept, .keeper-mark { background: #3a2c10; color: #f0c674; border-color: #8a6400; }
 }

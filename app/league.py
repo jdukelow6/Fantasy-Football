@@ -340,12 +340,22 @@ def set_keeper(player_id, on):
     if on:
         rosters = get_rosters() or {}
         owner = (rosters.get("owners") or {}).get(pid)
-        if not owner or owner["roster_id"] != cfg.get("my_roster_id"):
+        # In a league you built yourself, keeping an unrostered player puts him on your team.
+        add_to_mine = cfg.get("source") == CUSTOM and not owner
+        if add_to_mine and not cfg.get("my_roster_id"):
+            raise ValueError("Pick your team first (League > Edit my league, the ◉ button)")
+        if not add_to_mine and (not owner or owner["roster_id"] != cfg.get("my_roster_id")):
             raise ValueError("You can only keep players on your own team")
         limit = rosters.get("keeper", {}).get("max") or 0
         current = get_keepers(cfg)
         if limit and pid not in current and len(current) >= limit:
             raise ValueError(f"Your league allows {limit} keeper{'s' if limit != 1 else ''}. Turn one off first.")
+        if add_to_mine:
+            custom = get_custom()
+            for t in custom["teams"]:
+                if t["roster_id"] == cfg["my_roster_id"] and pid not in t["players"]:
+                    t["players"].append(pid)
+            db.set_setting("custom_league", custom)
         with db.connect() as conn:
             conn.execute("INSERT OR IGNORE INTO keepers(league_id, player_id, added_at) VALUES(?, ?, ?)", (lid, pid, time.time()))
     else:

@@ -875,9 +875,12 @@ const keeperMark = (pid) => isKeeper(pid) ? ` <span class="keeper-mark" title="Y
 function keeperButton(pid, compact = false) {
   const k = S.rosters?.keeper;
   if (!k?.enabled) return "";
-  if (ownership(pid) !== "mine") return compact ? `<span class="keeper-btn compact blank" aria-hidden="true"></span>` : "";
+  const own = ownership(pid);
+  // Your own league: an unrostered player can be kept too (he's added to your team).
+  const canAdd = S.rosters.custom && own === "available";
+  if (own !== "mine" && !canAdd) return compact ? `<span class="keeper-btn compact blank" aria-hidden="true"></span>` : "";
   const on = isKeeper(pid);
-  const title = `${on ? "Keeper: on. Click to turn off" : "Keeper: off. Click to keep him"}${k.max ? ` (${k.players.length} of ${k.max} used)` : ""}`;
+  const title = `${on ? "Keeper: on. Click to turn off" : canAdd ? "Keeper: off. Click to keep him (adds him to your team)" : "Keeper: off. Click to keep him"}${k.max ? ` (${k.players.length} of ${k.max} used)` : ""}`;
   return `<button type="button" class="keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}" data-keeper="${esc(pid)}"${compact ? ` data-kv="compact"` : ""} aria-pressed="${on}"
     title="${title}" aria-label="${title}">${compact ? "K" : `Keeper: ${on ? "On" : "Off"}`}</button>`;
 }

@@ -82,6 +82,16 @@ def league_rosters(league_id):
     return _get(f"{BASE_V1}/league/{quote(str(league_id))}/rosters") or []
 
 
+def league_drafts(league_id):
+    """Drafts held in a league (usually one a season)."""
+    return _get(f"{BASE_V1}/league/{quote(str(league_id))}/drafts")
+
+
+def draft_picks(draft_id):
+    """Every pick in a draft: player_id, round, pick_no, draft_slot, roster_id, is_keeper."""
+    return _get(f"{BASE_V1}/draft/{quote(str(draft_id))}/picks")
+
+
 def league_users(league_id):
     """League members: {user_id, display_name, metadata{team_name}}."""
     return _get(f"{BASE_V1}/league/{quote(str(league_id))}/users") or []

@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS my_rankings (
     tier       INTEGER,
     note       TEXT
 );
+-- Players you plan to keep in a keeper league (your own choice; Sleeper isn't changed).
+CREATE TABLE IF NOT EXISTS keepers (
+    league_id  TEXT,
+    player_id  TEXT,
+    added_at   REAL,
+    PRIMARY KEY (league_id, player_id)
+);
 -- Your notes on college prospects (ESPN draft-prospect ID).
 CREATE TABLE IF NOT EXISTS prospect_notes (
     prospect_id TEXT PRIMARY KEY,

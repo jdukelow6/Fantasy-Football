@@ -40,7 +40,7 @@ The first time, click **Sync from Sleeper** to download the season. Later syncs 
 |---|---|
 | `app/sleeper.py` | Sleeper API client |
 | `app/sync.py` | Downloads players, weekly stats and projections into the database |
-| `app/league.py` | Scoring presets, roster slots, Sleeper league import |
+| `app/league.py` | Scoring presets, roster slots, Sleeper league import, rosters, each player's draft position in your league (this season and up to four earlier ones), and keeper choices in keeper leagues (saved on this computer only) |
 | `app/teams.py` | Points allowed by position, strength of schedule, team offense/defense stats |
 | `app/weather.py` | Next game (ESPN), stadium locations, forecast (Open-Meteo) |
 | `app/rankings.py` | Points, VOR, tiers, player detail |

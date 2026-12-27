@@ -395,7 +395,7 @@ async function openPlayer(pid) {
   $("#playerBody").innerHTML = `
     <div class="pl-head">${headshot(pid, pos, p.team, "big")}<h2>${esc(p.full_name || pid)}</h2>${posBadge(pos)}
       <span class="dim">${teamTag(p.team)}${p.age ? " · age " + p.age : ""}${d.body?.height ? " · " + feetIn(d.body.height) : ""}${d.body?.weight ? " · " + Math.round(d.body.weight) + " lb" : ""}${p.years_exp != null ? " · " + p.years_exp + " yrs exp" : ""}</span>
-      ${injBadge(p.injury_status)} ${ownerBadge(pid)}</div>
+      ${injBadge(p.injury_status)} ${ownerBadge(pid)} ${keeperButton(pid)}</div>
     <div class="kpis">${kpis.map(([k, v, t]) => `<div class="kpi"${t ? ` title="${esc(t)}"` : ""}><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("")}</div>
     ${potentialMenu(pid)}
     ${athlPanel(d.athletic, pos)}
@@ -843,11 +843,47 @@ function ownership(pid) {
 function ownerBadge(pid) {
   const kind = ownership(pid);
   if (!kind) return "";
-  if (kind === "available") return `<span class="own fa" title="Not on any roster in your league">Available</span>`;
+  if (kind === "available") return `<span class="own fa" title="Not on any roster in your league">Available</span>${draftTag(pid)}`;
   const o = S.rosters.owners[pid], t = S.teamById[o.roster_id] || {};
   const slot = o.slot === "starter" ? "starting" : o.slot === "IR" ? "on IR" : o.slot === "taxi" ? "on taxi squad" : "on bench";
-  if (kind === "mine") return `<span class="own mine" title="On your team (${slot})">My team</span>`;
-  return `<span class="own taken" title="${esc(t.name)}${t.owner && t.owner !== t.name ? " (" + esc(t.owner) + ")" : ""}, ${slot}">${esc(t.name || "Rostered")}</span>`;
+  if (kind === "mine") return `<span class="own mine" title="On your team (${slot})">My team</span>${draftTag(pid)}${keeperMark(pid)}`;
+  return `<span class="own taken" title="${esc(t.name)}${t.owner && t.owner !== t.name ? " (" + esc(t.owner) + ")" : ""}, ${slot}">${esc(t.name || "Rostered")}</span>${draftTag(pid)}`;
+}
+
+// ---------- league draft position and keepers ----------
+const pickLabelOf = (d) => d.amount ? `$${d.amount}` : `R${d.round}.${String(d.in_round).padStart(2, "0")}`;
+function pickText(d) {
+  const who = S.teamById?.[d.roster_id]?.name;
+  return `${d.season}: ${d.amount ? `$${d.amount} in the auction` : `round ${d.round}, pick ${d.in_round} (${ordinal(d.pick_no)} overall)`}${who ? " by " + who : ""}${d.keeper ? " (kept)" : ""}`;
+}
+// Where the player went in this season's league draft, e.g. "R3.05". Earlier seasons are in the tooltip.
+function draftTag(pid) {
+  const seasons = S.rosters?.draft_seasons;
+  if (!seasons?.length) return "";
+  const list = S.rosters.drafts[pid] || [], cur = seasons[0];
+  const d = list.find((x) => x.season === cur);
+  const earlier = list.filter((x) => x !== d);
+  const history = earlier.length ? "\nEarlier seasons:\n" + earlier.map(pickText).join("\n") : "";
+  if (d) return ` <span class="dpick${d.keeper ? " kept" : ""}" title="${esc(`Drafted in your league, ${pickText(d)}${history}`)}">${pickLabelOf(d)}${d.keeper ? " K" : ""}</span>`;
+  if (!S.rosters.owners[pid]) return "";
+  return ` <span class="dpick undrafted" title="${esc(`Not drafted in your league's ${cur} draft: added from waivers or free agency${history}`)}">Undrafted</span>`;
+}
+const isKeeper = (pid) => !!S.rosters?.keeper?.players?.includes(pid);
+const keeperMark = (pid) => isKeeper(pid) ? ` <span class="keeper-mark" title="You've marked him as a keeper">Keeper</span>` : "";
+// On/off button, only for your own players in a keeper league.
+function keeperButton(pid) {
+  const k = S.rosters?.keeper;
+  if (!k?.enabled || ownership(pid) !== "mine") return "";
+  const on = isKeeper(pid);
+  return `<button type="button" class="keeper-btn${on ? " on" : ""}" data-keeper="${esc(pid)}" aria-pressed="${on}"
+    title="${on ? "Keeping him. Click to turn off" : "Click to mark as a keeper"}${k.max ? ` (${k.players.length} of ${k.max} used)` : ""}">Keeper: ${on ? "On" : "Off"}</button>`;
+}
+async function toggleKeeper(pid) {
+  try {
+    const r = await api("/api/league/keeper", { player_id: pid, on: !isKeeper(pid) });
+    rosterChanged(r.rosters);
+    document.querySelectorAll(`[data-keeper="${CSS.escape(pid)}"]`).forEach((b) => (b.outerHTML = keeperButton(pid)));
+  } catch (e) { alert(e.message); }
 }
 const availMatch = (pid) => !S.avail || ownership(pid) === S.avail;
 
@@ -927,12 +963,17 @@ function renderMyTeam() {
 
   const slotOrder = (p) => p.lineup ? L.roster.indexOf(p.lineup) : p.sleeper_slot === "IR" ? 900 : p.sleeper_slot === "taxi" ? 950 : 500 - p.value;
   const roster = [...me.players].sort((a, b) => slotOrder(a) - slotOrder(b) || b.value - a.value);
+  const keeperOn = !!S.rosters?.keeper?.enabled;
   const rosterRows = roster.map((p) => `<tr data-pid="${esc(p.player_id)}" class="${p.lineup ? "" : "bench"}">
       <td class="l"><span class="slot">${esc(p.lineup ? (SLOT_LABEL[p.lineup] || p.lineup) : p.sleeper_slot === "IR" ? "IR" : p.sleeper_slot === "taxi" ? "Taxi" : "BN")}</span></td>
       <td class="l name"><span class="who">${headshot(p.player_id, p.position, p.team)}<span>${esc(p.name)}${injBadge(p.injury_status)}</span></span></td>
       <td class="l">${posBadge(p.position)}</td><td class="l dim">${teamTag(p.team)}</td>
+      <td class="l">${draftTag(p.player_id) || `<span class="dim">–</span>`}</td>
       <td>${p.age ?? "–"}</td><td>${p.gp || "–"}</td><td>${fmt(p.ppg)}</td>
-      <td title="Rest of season">${valCell(p.redraft)}</td><td title="Dynasty">${valCell(p.dynasty)}</td></tr>`).join("");
+      <td title="Rest of season">${valCell(p.redraft)}</td><td title="Dynasty">${valCell(p.dynasty)}</td>
+      ${keeperOn ? `<td class="l">${keeperButton(p.player_id)}</td>` : ""}</tr>`).join("");
+  const kp = S.rosters?.keeper;
+  const keeperNote = keeperOn ? `<span class="hint">· Keepers: ${kp.players.length}${kp.max ? ` of ${kp.max}` : ""} chosen (saved on this computer, not sent to Sleeper)</span>` : "";
 
   const order = ["QB", "RB", "WR", "TE"].sort((a, b) => me.pos[b].rank - me.pos[a].rank);
   const targetCards = order.map((pos) => {
@@ -944,7 +985,7 @@ function renderMyTeam() {
         : `<div class="mt-offer dim small">No even trade from your roster leaves your lineup better off: this one would take a bigger package.</div>`;
       return `<li data-pid="${esc(c.player_id)}"><div class="mt-target">
           <span class="who">${headshot(p.player_id, p.position, p.team)}<span><b>${esc(p.name)}</b>${injBadge(p.injury_status)}<br>
-            <span class="dim small">${esc(p.team || "FA")} · age ${p.age ?? "–"} · on <b>${esc(c.team_name)}</b></span></span></span>
+            <span class="dim small">${esc(p.team || "FA")} · age ${p.age ?? "–"} · on <b>${esc(c.team_name)}</b></span>${draftTag(p.player_id)}</span></span>
           <span class="mt-num"><b>${valCell(c.value)}</b><small>value</small></span>
           <span class="mt-num"><b class="up">+${fmt(c.upgrade)}</b><small>upgrade</small></span></div>
         <ul class="mt-why">${c.why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>${offer}</li>`;
@@ -963,9 +1004,11 @@ function renderMyTeam() {
     <div class="mt-poses">${posCards}</div>
     <h3 class="mt-h">Trade targets <span class="hint">· weakest positions first · ${L.value_type === "dynasty" ? "dynasty: age and each team's plan (contending or rebuilding) count" : "redraft: only this season counts"}</span></h3>
     <div class="mt-targets">${targetCards}</div>
-    <h3 class="mt-h">Roster</h3>
+    <h3 class="mt-h">Roster ${keeperNote}</h3>
     <div class="table-wrap"><table class="mt-roster"><thead><tr><th class="l">Slot</th><th class="l">Player</th><th class="l">Pos</th><th class="l">Team</th>
-      <th>Age</th><th>GP</th><th>PPG</th><th title="Rest-of-season value">Redraft value</th><th title="Age-adjusted multi-year value">Dynasty value</th></tr></thead>
+      <th class="l" title="Where he went in your league's draft this season">Drafted</th>
+      <th>Age</th><th>GP</th><th>PPG</th><th title="Rest-of-season value">Redraft value</th><th title="Age-adjusted multi-year value">Dynasty value</th>
+      ${keeperOn ? `<th class="l">Keeper</th>` : ""}</tr></thead>
       <tbody>${rosterRows}</tbody></table></div>
     <h3 class="mt-h">League at a glance</h3>
     ${leagueGrid(d, byId)}
@@ -1400,7 +1443,8 @@ function bind() {
     catch (err) { $("#mtMeta").textContent = err.message; }
   });
   $("#mtType").addEventListener("change", async (e) => {
-    try { await api("/api/league/type", { type: e.target.value || null }); MT.data = null; loadMyTeam(); }
+    // The type decides whether keepers apply, so reload rosters too (that also reloads this tab).
+    try { await api("/api/league/type", { type: e.target.value || null }); rosterChanged((await api("/api/league/rosters")).rosters); }
     catch (err) { $("#mtMeta").textContent = err.message; }
   });
   $("#mtRefresh").addEventListener("click", async () => {
@@ -1408,6 +1452,12 @@ function bind() {
     try { rosterChanged((await api("/api/league/rosters/refresh", {})).rosters); }
     catch (err) { $("#mtMeta").textContent = err.message; }
   });
+  // Keeper on/off buttons (roster table and player profile). Capture so the row's own click doesn't open the profile.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-keeper]"); if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    toggleKeeper(b.dataset.keeper);
+  }, true);
   $("#mtBody").addEventListener("click", (e) => {
     const el = e.target.closest("[data-pid]");
     if (el) openPlayer(el.dataset.pid);

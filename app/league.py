@@ -172,7 +172,8 @@ def refresh_rosters(cfg=None):
 
 
 def get_rosters(max_age=ROSTER_MAX_AGE):
-    """Stored rosters, refreshed from Sleeper when older than max_age. Falls back to the stored copy offline."""
+    """Stored rosters, refreshed from Sleeper when older than max_age. Falls back to the stored copy offline.
+    Also carries each player's draft position and your keeper choices."""
     cfg = get_config()
     if cfg.get("source") != "sleeper":
         return None
@@ -184,8 +185,94 @@ def get_rosters(max_age=ROSTER_MAX_AGE):
         except OSError:
             pass
     if data:
-        data = {**data, "my_roster_id": cfg.get("my_roster_id")}
+        drafts = get_drafts(cfg)
+        ltype = cfg.get("league_type_override") or cfg.get("league_type") or "redraft"
+        data = {**data, "my_roster_id": cfg.get("my_roster_id"), "drafts": drafts.get("picks", {}),
+                "draft_seasons": drafts.get("seasons", []),
+                "keeper": {"enabled": ltype == "keeper" or drafts.get("keepers_used", False),
+                           "max": drafts.get("max_keepers") or 0, "players": get_keepers(cfg)}}
     return data
+
+
+# ---------- drafts: where each player was taken ----------
+DRAFTS_MAX_AGE = 12 * 3600
+DRAFT_HISTORY = 5  # seasons to look back through the league's previous_league_id chain
+
+
+def refresh_drafts(cfg=None):
+    """Every completed draft in this league and its earlier seasons, by player:
+    {pid: [{season, round, pick, pick_no, roster_id, keeper}, ...newest first]}."""
+    cfg = cfg or get_config()
+    lid, picks, seasons, keepers_used, max_keepers = cfg.get("league_id"), {}, [], False, None
+    for _ in range(DRAFT_HISTORY):
+        if not lid or lid == "0":
+            break
+        lg = sleeper.league(lid) or {}
+        if max_keepers is None:
+            max_keepers = (lg.get("settings") or {}).get("max_keepers") or 0
+        for d in sleeper.league_drafts(lid) or []:
+            if d.get("status") != "complete":
+                continue
+            teams = (d.get("settings") or {}).get("teams") or cfg.get("teams") or 12
+            season = str(d.get("season") or lg.get("season") or "")
+            seasons.append(season)
+            for p in sleeper.draft_picks(d["draft_id"]) or []:
+                if not p.get("player_id"):
+                    continue
+                keepers_used = keepers_used or bool(p.get("is_keeper"))
+                picks.setdefault(p["player_id"], []).append({
+                    "season": season, "round": p.get("round"), "pick_no": p.get("pick_no"), "in_round": ((p.get("pick_no") or 1) - 1) % teams + 1,
+                    "roster_id": p.get("roster_id"), "keeper": bool(p.get("is_keeper")),
+                    "amount": (p.get("metadata") or {}).get("amount") if d.get("type") == "auction" else None,
+                })
+        lid = lg.get("previous_league_id")
+    for lst in picks.values():
+        lst.sort(key=lambda x: x["season"], reverse=True)
+    data = {"league_id": cfg.get("league_id"), "fetched_at": int(time.time()), "picks": picks,
+            "seasons": sorted(set(seasons), reverse=True), "keepers_used": keepers_used, "max_keepers": max_keepers or 0}
+    db.set_setting("league_drafts", data)
+    return data
+
+
+def get_drafts(cfg=None, max_age=DRAFTS_MAX_AGE):
+    cfg = cfg or get_config()
+    data = db.get_setting("league_drafts")
+    if not data or data.get("league_id") != cfg.get("league_id") or time.time() - data.get("fetched_at", 0) > max_age:
+        try:
+            data = refresh_drafts(cfg)
+        except OSError:
+            pass
+    return data or {}
+
+
+# ---------- keepers: your own choices, saved on this computer ----------
+def get_keepers(cfg=None):
+    cfg = cfg or get_config()
+    with db.connect() as conn:
+        return [r["player_id"] for r in conn.execute(
+            "SELECT player_id FROM keepers WHERE league_id=? ORDER BY added_at", (str(cfg.get("league_id")),))]
+
+
+def set_keeper(player_id, on):
+    cfg = get_config()
+    if cfg.get("source") != "sleeper":
+        raise ValueError("Connect a Sleeper league first")
+    pid, lid = str(player_id), str(cfg.get("league_id"))
+    if on:
+        rosters = db.get_setting("league_rosters") or {}
+        owner = (rosters.get("owners") or {}).get(pid)
+        if not owner or owner["roster_id"] != cfg.get("my_roster_id"):
+            raise ValueError("You can only keep players on your own team")
+        limit = (get_drafts(cfg).get("max_keepers") or 0)
+        current = get_keepers(cfg)
+        if limit and pid not in current and len(current) >= limit:
+            raise ValueError(f"Your league allows {limit} keeper{'s' if limit != 1 else ''}. Turn one off first.")
+        with db.connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO keepers(league_id, player_id, added_at) VALUES(?, ?, ?)", (lid, pid, time.time()))
+    else:
+        with db.connect() as conn:
+            conn.execute("DELETE FROM keepers WHERE league_id=? AND player_id=?", (lid, pid))
+    return get_keepers(cfg)
 
 
 def set_my_team(roster_id):

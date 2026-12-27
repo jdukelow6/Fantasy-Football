@@ -177,6 +177,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/myboard/reset", self.post_board_reset),
             ("/api/prospects/potential", self.post_prospect_potential),
             ("/api/league/type", self.post_league_type),
+            ("/api/league/keeper", self.post_keeper),
             ("/api/myboard", self.post_board),
         ])
 
@@ -381,6 +382,18 @@ class Handler(BaseHTTPRequestHandler):
     def post_rosters_refresh(self, path, q):
         self._read_json()
         league.refresh_rosters()
+        try:
+            league.refresh_drafts()
+        except OSError:
+            pass  # keep the saved draft results
+        self._json({"rosters": league.get_rosters()})
+
+    def post_keeper(self, path, q):
+        body = self._read_json()
+        try:
+            league.set_keeper(body.get("player_id"), bool(body.get("on")))
+        except ValueError as e:
+            raise ApiError(str(e))
         self._json({"rosters": league.get_rosters()})
 
     def _default_order(self):

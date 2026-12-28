@@ -693,3 +693,10 @@ body.mode-dynasty { --field-1: #2b1550; --field-2: #4b2a86; }
 .lp-site:hover { border-color: var(--accent); background: rgb(0 0 0 / .02); }
 .lp-site span { font-size: 12px; color: var(--muted, #5b6470); }
 .lp-err { margin: 0; font-size: 12px; color: #b42318; }
+
+/* Site logos on the league pills */
+.lpill-go { display: inline-flex; align-items: center; gap: 6px; }
+.lpill-logo { width: 16px; height: 16px; border-radius: 4px; flex: none; object-fit: contain; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .12); }
+.lpill-logo.mine, .lpill-logo.txt { display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; color: #2a1a00; background: #ffe08a; }
+.lpill.custom .lpill-go { padding-right: 4px; }
+.lp-check { flex-direction: row !important; align-items: center; gap: 6px !important; font-weight: 500 !important; }

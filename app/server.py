@@ -257,7 +257,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(f"Couldn't reach Sleeper: {e}", 502)
 
     def post_leagues_connect(self, path, q):
-        out = self._league_call(league.connect_all, self._read_json().get("username"))
+        b = self._read_json()
+        out = self._league_call(league.connect_all, b.get("username"), bool(b.get("restore")))
         self._json({**out, **league.saved_leagues()})
 
     def post_leagues_activate(self, path, q):

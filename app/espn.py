@@ -46,10 +46,12 @@ def parse_paste(league, espn_s2, swid):
             else:
                 swid = v
     espn_s2 = urllib.parse.unquote(espn_s2.strip('"\'')) if espn_s2 else ""
-    swid = swid.strip('"\'')
-    if swid and not swid.startswith("{"):
-        swid = "{" + swid.strip("{}") + "}"
-    if bool(espn_s2) != bool(swid):
+    guid = re.search(r"\{?([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\}?", swid.strip('"\''))
+    if swid and not guid:
+        raise EspnError("That SWID doesn't look right. It's short, like {1A2B3C4D-5E6F-7A8B-9C0D-1E2F3A4B5C6D}; "
+                        "the long value is espn_s2, which goes in the other box.")
+    swid = "{" + guid.group(1).upper() + "}" if guid else ""
+    if swid and not espn_s2:
         raise EspnError("A private league needs both cookies: espn_s2 and SWID")
     return league, espn_s2, swid
 
@@ -63,7 +65,7 @@ def get(league, cookies, views, season=None):
     url = API.format(season=season or _season(), league=league) + "?" + q
     headers = {"User-Agent": "FantasyFootballAnalyzer/1.0 (local app)", "Accept": "application/json"}
     if cookies and cookies.get("espn_s2"):
-        headers["Cookie"] = f"espn_s2={urllib.parse.quote(cookies['espn_s2'], safe='%')}; SWID={cookies['swid']}"
+        headers["Cookie"] = f"espn_s2={urllib.parse.quote(cookies['espn_s2'], safe='%')}" + (f"; SWID={cookies['swid']}" if cookies.get("swid") else "")
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=25) as r:
             return json.loads(r.read())

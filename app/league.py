@@ -432,7 +432,7 @@ def _stash_active(data):
         data["leagues"][lid]["cfg"] = c
 
 
-def connect_all(username):
+def connect_all(username, restore=False, auto=False):
     """Find every NFL league this Sleeper user is in this season and save them all."""
     username = (username or "").strip()
     if not username:
@@ -445,10 +445,15 @@ def connect_all(username):
     found = sleeper.user_leagues(uid, season) or sleeper.user_leagues(uid, season - 1) or []
     data = _load_saved()
     _stash_active(data)
-    added = []
+    added, skipped = [], []
+    removed = set() if restore else set(data.get("removed") or [])
     for lg in found:
         lid = str(lg["league_id"])
         prev = str(lg.get("previous_league_id") or "")
+        if lid in removed or prev in removed:  # you deleted it (or last season's copy): keep it deleted
+            removed.add(lid)
+            skipped.append(lg.get("name") or "Sleeper league")
+            continue
         old = data["leagues"].get(lid) or data["leagues"].get(prev)
         cfg = _cfg_from(lg, uid)
         if old:  # keep your own choices (team, type override) from the saved copy or last season's league
@@ -473,7 +478,7 @@ def connect_all(username):
         if lid not in data["leagues"]:
             added.append(_short(cfg["name"]))
         data["leagues"][lid] = {"cfg": cfg, "mode": mode, "added_at": (old or {}).get("added_at") or int(time.time())}
-    data.update(username=username, user_id=uid, checked_at=int(time.time()))
+    data.update(username=username, user_id=uid, checked_at=int(time.time()), removed=sorted(removed))
     db.set_setting(SAVED, data)
     # A mode with no league yet starts on its first one.
     for m in db.MODES:
@@ -484,7 +489,7 @@ def connect_all(username):
         if first:
             db.set_setting_for(m, "league_config", first["cfg"])
             db.set_setting_for(m, "league_rosters", None)
-    return {"added": added, "total": len(data["leagues"]), "username": username}
+    return {"added": added, "skipped": skipped, "total": len(data["leagues"]), "username": username}
 
 
 def saved_leagues():
@@ -492,7 +497,7 @@ def saved_leagues():
     data = _load_saved()
     if data.get("username") and time.time() - data.get("checked_at", 0) > RECHECK:
         try:
-            connect_all(data["username"])  # pick up new and renewed leagues without asking
+            connect_all(data["username"], auto=True)  # pick up new and renewed leagues without asking
             data = _load_saved()
         except (OSError, ValueError):
             pass
@@ -509,7 +514,8 @@ def saved_leagues():
         pills.append({"league_id": CUSTOM, "name": custom.get("name") or "My league", "full_name": custom.get("name"),
                       "teams": len(custom.get("teams") or []), "type": custom.get("league_type") or "redraft",
                       "custom": True, "active": active.get("source") == CUSTOM})
-    return {"mode": mode, "leagues": pills, "username": data.get("username"), "checked_at": data.get("checked_at")}
+    return {"mode": mode, "leagues": pills, "username": data.get("username"), "checked_at": data.get("checked_at"),
+            "deleted": len(data.get("removed") or [])}
 
 
 def activate(league_id):
@@ -529,14 +535,22 @@ def activate(league_id):
 
 
 def disconnect(league_id):
-    """Forget a saved league. A mode that was using it moves to its next league."""
+    """Delete a league from the app: its saved settings, login, cached rosters and your keeper picks
+    for it. A Sleeper league stays deleted (the daily check skips it) until you bring it back from
+    + > Sleeper. Nothing changes on the site itself. A mode that was using it moves to its next league."""
     league_id = str(league_id or "")
     data = _load_saved()
     _stash_active(data)
+    if league_id == CUSTOM:
+        return _delete_custom(data)
     entry = data["leagues"].pop(league_id, None)
     if not entry:
         raise ValueError("That league isn't connected")
+    if entry["cfg"].get("source") == "sleeper":
+        data["removed"] = sorted(set(data.get("removed") or []) | {league_id})
     db.set_setting(SAVED, data)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM keepers WHERE league_id=?", (league_id,))
     for m in db.MODES:
         a = db.get_setting_for(m, "league_config") or {}
         if a.get("source") in ("sleeper", CBS, ESPN) and str(a.get("league_id")) == league_id:
@@ -548,6 +562,19 @@ def disconnect(league_id):
     if entry["cfg"].get("source") == ESPN:
         espn.forget_cookies(entry["cfg"].get("espn_league"))
     return {"removed": _short(entry["cfg"].get("name"))}
+
+
+def _delete_custom(data):
+    """Delete the league you built yourself (this mode's), teams and all."""
+    custom = get_custom()
+    if not custom:
+        raise ValueError("You haven't created a league")
+    db.set_setting("custom_league", None)
+    if get_config().get("source") == CUSTOM:
+        nxt = next((e["cfg"] for e in data["leagues"].values() if e["mode"] == db.get_mode()), None)
+        db.set_setting("league_config", nxt or default_config())
+        db.set_setting("league_rosters", None)
+    return {"removed": custom.get("name") or "My league"}
 
 
 def remember(cfg):

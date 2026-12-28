@@ -28,8 +28,15 @@ KINDS = {
     "avatar": (re.compile(r"^[0-9a-f]{8,40}$"), "https://sleepercdn.com/avatars/thumbs/{id}", "png", "image/png"),
     "cfbp": (re.compile(r"^\d{1,10}$"), "https://a.espncdn.com/i/headshots/college-football/players/full/{id}.png", "png", "image/png"),
     "cfbt": (re.compile(r"^\d{1,6}$"), "https://a.espncdn.com/i/teamlogos/ncaa/500/{id}.png", "png", "image/png"),
+    # Fantasy sites' own icons, for the league pills: /img/site/sleeper, /img/site/espn, /img/site/cbs
+    "site": (re.compile(r"^(sleeper|espn|cbs)$"), "{id}", "img", None),
 }
-LOGOS = ("team", "cfbt")  # logos don't change, so they're never refreshed
+SITE_ICONS = {  # (address, content type)
+    "sleeper": ("https://sleeper.com/favicon.ico", "image/x-icon"),
+    "espn": ("https://a.espncdn.com/wireless/mw5/r1/images/bookmark-icons-v2/espn-icon-180x180.png", "image/png"),
+    "cbs": ("https://www.cbssports.com/apple-touch-icon.png", "image/png"),
+}
+LOGOS = ("team", "cfbt", "site")  # logos don't change, so they're never refreshed
 
 _locks = {}
 _locks_guard = threading.Lock()
@@ -48,6 +55,8 @@ def get(kind, ident):
     if not pattern.match(ident or ""):
         return None
     ident = ident.lower()
+    if kind == "site":
+        url, ctype = SITE_ICONS[ident]
     folder = os.path.join(IMG_DIR, kind)
     path = os.path.join(folder, f"{ident}.{ext}")
     missing = path + ".missing"

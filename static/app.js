@@ -119,7 +119,11 @@ async function switchAppMode(mode) {
 // ---------- league pills: every saved league (Sleeper, CBS, ESPN, your own) for this mode ----------
 // LP.connecting: null, "menu" (pick a site), or the site whose form is open.
 const LP = { data: null, connecting: null };
-const SITE_TAG = { cbs: "CBS", espn: "ESPN" };
+const SITE_NAME = { sleeper: "Sleeper", cbs: "CBS Sports", espn: "ESPN" };
+// The site's own icon (cached on this computer by the server); a league you built gets a pencil.
+const siteLogo = (l) => l.custom
+  ? `<span class="lpill-logo mine" title="A league you built" aria-label="Your own league">✎</span>`
+  : `<img class="lpill-logo" src="/img/site/${esc(l.site || "sleeper")}" alt="${SITE_NAME[l.site] || "Sleeper"}" title="${SITE_NAME[l.site] || "Sleeper"}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'lpill-logo txt',textContent:'${(SITE_NAME[l.site] || "S")[0]}'}))">`;
 
 async function loadLeaguePills() {
   try { LP.data = await api("/api/leagues"); } catch { LP.data = null; }
@@ -138,6 +142,7 @@ function connectPanel(d) {
   if (LP.connecting === "sleeper") return `<form class="lp-pop" id="lpForm" data-site="sleeper">${close}<h4>Sleeper</h4>
       <label>Sleeper username<input id="lpUser" value="${esc(d?.username || localStorage.getItem("sleeperUser") || "")}" autocomplete="off"></label>
       <p class="hint small">Adds every league you're in. Dynasty leagues go to Dynasty, the rest to Redraft. Checked again once a day.</p>
+      ${d?.deleted ? `<label class="lp-check"><input type="checkbox" id="lpRestore"> Bring back the ${d.deleted} Sleeper league${d.deleted === 1 ? "" : "s"} you deleted</label>` : ""}
       <button type="submit" class="primary">Connect all</button></form>`;
   if (LP.connecting === "cbs") return `<form class="lp-pop" id="lpForm" data-site="cbs">${close}<h4>CBS Sports</h4>
       <label>League name or address<input id="lpCbsLeague" placeholder="myleague  or  https://myleague.football.cbssports.com" autocomplete="off"></label>
@@ -168,7 +173,7 @@ function renderLeaguePills(msg) {
   const d = LP.data;
   const typeIcon = { dynasty: "👑", keeper: "🔒", redraft: "" };
   const pills = (d?.leagues || []).map((l) => `<span class="lpill${l.active ? " on" : ""}${l.custom ? " custom" : ""}" title="${esc(l.full_name || l.name)} · ${l.teams || "?"} teams · ${esc(l.type)}${l.active ? " (active)" : " · click to switch"}">
-      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${typeIcon[l.type] ? `<span aria-hidden="true">${typeIcon[l.type]}</span> ` : ""}${esc(l.name.replace(/ \((CBS|ESPN)\)$/, ""))}${SITE_TAG[l.site] ? ` <span class="lpill-site">${SITE_TAG[l.site]}</span>` : ""}</button>${l.custom ? "" : `<button type="button" class="lpill-x" data-disconnect="${esc(l.league_id)}" title="Disconnect ${esc(l.name)}" aria-label="Disconnect ${esc(l.name)}">×</button>`}</span>`).join("");
+      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${siteLogo(l)}${esc(l.name.replace(/ \((CBS|ESPN)\)$/, ""))}${typeIcon[l.type] ? ` <span aria-hidden="true">${typeIcon[l.type]}</span>` : ""}</button><button type="button" class="lpill-x" data-disconnect="${esc(l.league_id)}" title="Delete ${esc(l.name)} from the app" aria-label="Delete ${esc(l.name)}">×</button></span>`).join("");
   const add = `<button type="button" class="lpill add" id="lpAdd" aria-expanded="${!!LP.connecting}" title="Connect leagues from Sleeper, CBS or ESPN">${d?.leagues?.length ? "+" : "+ Connect your leagues"}</button>`;
   const none = d && !d.leagues.length ? `<span class="lpill-none">No ${S.appMode === "dynasty" ? "dynasty" : "redraft"} leagues</span>` : "";
   $("#leaguePills").innerHTML = none + pills + `<span class="lp-anchor">${add}${connectPanel(d)}</span>` + (msg && !LP.connecting ? `<span class="lpill-msg">${esc(msg)}</span>` : "");
@@ -188,8 +193,10 @@ async function leaguePillClick(e) {
   if (site) { LP.connecting = site.dataset.site; renderLeaguePills(); return; }
   if (x) {
     const l = LP.data.leagues.find((p) => p.league_id === x.dataset.disconnect);
-    const where = { cbs: "CBS", espn: "ESPN" }[l?.site] || "Sleeper";
-    if (!confirm(`Disconnect ${l?.name || "this league"}? It stays on ${where}; you can connect it again with +.${l?.site ? " Its saved login is deleted from this computer." : ""}`)) return;
+    const msg = l?.custom
+      ? `Delete ${l.name}? Its teams and rosters are erased from this app for good. This can't be undone.`
+      : `Delete ${l?.name || "this league"} from the app? Your saved settings and keeper picks for it are erased${l?.site === "cbs" || l?.site === "espn" ? ", and so is its saved login" : ""}. The league itself stays on ${SITE_NAME[l?.site] || "Sleeper"}${l?.site === "sleeper" ? ", and the daily check won't bring it back; you can restore it from + > Sleeper" : "; you can connect it again with +"}.`;
+    if (!confirm(msg)) return;
     try { await api("/api/leagues/disconnect", { league_id: x.dataset.disconnect }); } catch (err) { renderLeaguePills(err.message); return; }
     reloadKeepingTab(); return;
   }
@@ -212,7 +219,7 @@ async function leagueConnectSubmit(e) {
   if (site === "sleeper") {
     if (!v("#lpUser")) return;
     localStorage.setItem("sleeperUser", v("#lpUser"));
-    url = "/api/leagues/connect"; body = { username: v("#lpUser") };
+    url = "/api/leagues/connect"; body = { username: v("#lpUser"), restore: !!$("#lpRestore")?.checked };
   } else if (site === "cbs") {
     url = "/api/leagues/cbs"; body = { league: v("#lpCbsLeague"), token: v("#lpCbsToken"), league_type: $("#lpCbsType").value, preset: $("#lpCbsPreset").value };
   } else {
@@ -222,7 +229,9 @@ async function leagueConnectSubmit(e) {
   try {
     const r = await api(url, body);
     LP.connecting = null;
-    if (site === "sleeper" && !r.added.length && LP.data?.leagues?.some((l) => l.active)) { LP.data = r; renderLeaguePills(`No new leagues · ${r.total} connected`); return; }
+    if (site === "sleeper" && !r.added.length && LP.data?.leagues?.some((l) => l.active)) {
+      LP.data = r; renderLeaguePills(`No new leagues · ${r.total} connected${r.skipped.length ? ` · ${r.skipped.length} deleted left out` : ""}`); return;
+    }
     if (site !== "sleeper" && r.mode !== (S.appMode === "dynasty" ? "dynasty" : "redraft")) {
       LP.data = r; renderLeaguePills(`${r.name} connected under ${r.mode === "dynasty" ? "👑 Dynasty" : "🔁 Redraft"}`); return;
     }

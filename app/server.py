@@ -198,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/prospects/potential", self.post_prospect_potential),
             ("/api/league/type", self.post_league_type),
             ("/api/league/keepers", self.post_keepers),
-            ("/api/league/keeper_prior", self.post_keeper_prior),
+            ("/api/league/keeper_block", self.post_keeper_block),
             ("/api/league/keeper", self.post_keeper),
             ("/api/league/custom/use", self.post_custom_use),
             ("/api/league/custom", self.post_custom),
@@ -277,9 +277,9 @@ class Handler(BaseHTTPRequestHandler):
         out = self._league_call(league.connect_espn, b.get("league"), b.get("espn_s2"), b.get("swid"), b.get("league_type"))
         self._json({**out, **league.saved_leagues()})
 
-    def post_keeper_prior(self, path, q):
+    def post_keeper_block(self, path, q):
         b = self._read_json()
-        self._json({"prior": self._league_call(league.set_keeper_prior, b.get("player_id"), b.get("season"), bool(b.get("on")))})
+        self._json({"rosters": self._league_call(league.set_keeper_blocked, b.get("player_id"), bool(b.get("on")))})
 
     def post_keepers(self, path, q):
         b = self._read_json()

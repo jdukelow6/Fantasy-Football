@@ -345,6 +345,8 @@ def set_keeper(player_id, on):
         raise ValueError("Connect or create a league first")
     pid, lid = str(player_id), str(cfg.get("league_id"))
     if on:
+        if pid in keeper_blocked(cfg):
+            raise ValueError("You've marked him as not keepable. Undo that in his profile first.")
         rosters = get_rosters() or {}
         owner = (rosters.get("owners") or {}).get(pid)
         # Any player can be marked (your keepers, or ones you expect other teams to keep).
@@ -364,12 +366,12 @@ def set_keeper(player_id, on):
     return get_keepers(cfg)
 
 
-# Keeper rules (shown on the K buttons): a player may not be kept 3 straight years; the first
-# year he's kept, it costs the round he was drafted in (undrafted, e.g. a waiver pickup: round 8);
-# the second straight year, round 1.
-KEEPER_RULES = {"max_years": 2, "undrafted_round": 8, "second_year_round": 1}
+# Keeper rounds (shown on the K buttons): the first year he's kept, it costs the round he was drafted
+# in (undrafted, e.g. a waiver pickup: round 8); kept again the next year, round 1. Whether a player
+# can be kept at all is your call: the "Not keepable" button in his profile.
+KEEPER_RULES = {"undrafted_round": 8, "second_year_round": 1}
 HISTORY = "keeper_history"  # {league_id: {season: [player ids kept that season]}}, saved as seasons go by
-PRIOR = "keeper_prior"      # {league_id: {season: [player ids]}}: keepers you've told the app about
+BLOCKED = "keeper_blocked"  # {league_id: [player ids]} you've marked as not keepable
 
 
 def _site_drafts(cfg):
@@ -393,27 +395,29 @@ def _site_drafts(cfg):
     return data
 
 
-def keeper_prior(cfg):
-    """Earlier seasons' keepers the drafts can't show: saved history plus the ones you've marked."""
-    lid = str(cfg.get("league_id"))
-    out = {}
-    for src in ((db.get_setting(HISTORY) or {}).get(lid) or {}, (db.get_setting(PRIOR) or {}).get(lid) or {}):
-        for season, pids in src.items():
-            out.setdefault(season, set()).update(pids)
-    return {s: sorted(p) for s, p in out.items()}
+def keeper_kept(cfg):
+    """Each season's keepers saved for this league (CBS/ESPN drafts only show the current season)."""
+    return (db.get_setting(HISTORY) or {}).get(str(cfg.get("league_id"))) or {}
 
 
-def set_keeper_prior(player_id, season, on):
-    """Mark that a player was (or wasn't) kept in an earlier season."""
+def keeper_blocked(cfg):
+    """Players you've marked as not keepable in this league."""
+    return (db.get_setting(BLOCKED) or {}).get(str(cfg.get("league_id"))) or []
+
+
+def set_keeper_blocked(player_id, on):
+    """Mark a player as not keepable (or keepable again). Marking him also takes him off your keepers."""
     cfg = get_config()
-    lid, pid, season = str(cfg.get("league_id")), str(player_id), str(int(season))
-    prior = db.get_setting(PRIOR) or {}
-    s = set(prior.setdefault(lid, {}).get(season) or [])
+    lid, pid = str(cfg.get("league_id")), str(player_id)
+    blocked = db.get_setting(BLOCKED) or {}
+    s = set(blocked.get(lid) or [])
     (s.add if on else s.discard)(pid)
-    prior[lid][season] = sorted(s)
-    db.set_setting(PRIOR, prior)
-    return keeper_prior(cfg)
-
+    blocked[lid] = sorted(s)
+    db.set_setting(BLOCKED, blocked)
+    if on:
+        with db.connect() as conn:
+            conn.execute("DELETE FROM keepers WHERE league_id=? AND player_id=?", (lid, pid))
+    return get_rosters()
 
 def _keeper_info(cfg, auto_on, auto_max):
     """Keepers on or off: your Keepers switch when you've set it, otherwise the league's own setting
@@ -422,7 +426,7 @@ def _keeper_info(cfg, auto_on, auto_max):
     mx = cfg.get("keepers_max")
     return {"enabled": bool(auto_on) if on is None else bool(on), "auto": bool(auto_on), "set": on is not None,
             "max": int(mx) if mx is not None else (auto_max or 0), "players": get_keepers(cfg),
-            "prior": keeper_prior(cfg), "rules": KEEPER_RULES}
+            "kept": keeper_kept(cfg), "blocked": keeper_blocked(cfg), "rules": KEEPER_RULES}
 
 
 def set_keepers(on, max_keepers=None):

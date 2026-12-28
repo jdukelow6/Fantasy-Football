@@ -1073,23 +1073,20 @@ function draftTag(pid) {
 const isKeeper = (pid) => !!S.rosters?.keeper?.players?.includes(pid);
 const keeperMark = (pid) => isKeeper(pid) ? ` <span class="keeper-mark" title="You've marked him as a keeper">Keeper</span>` : "";
 // ---------- keeper rules ----------
-// 1) no 3rd straight year; 2) first year kept: the round he was drafted in (undrafted: round 8);
-// 3) second straight year: round 1. "This season" is the league's latest draft.
+// First year kept: the round he was drafted in (undrafted: round 8). Kept again the next year: round 1.
+// Whether he can be kept at all is your call ("Not keepable" in his profile). "This season" is the
+// league's latest draft.
 function keeperSeason() {
   return String(S.rosters?.draft_seasons?.[0] || $("#syncSeason")?.value || new Date().getFullYear());
 }
 function keeperRule(pid) {
   const k = S.rosters?.keeper || {}, rules = k.rules || { undrafted_round: 8, second_year_round: 1 };
-  const s0 = keeperSeason(), s1 = String(+s0 - 1);
-  const picks = S.rosters?.drafts?.[pid] || [];
-  const cur = picks.find((p) => String(p.season) === s0), prev = picks.find((p) => String(p.season) === s1);
-  const keptNow = !!cur?.keeper || (k.prior?.[s0] || []).includes(pid);
-  const keptPrev = !!prev?.keeper || (k.prior?.[s1] || []).includes(pid);
-  // Whether the app can see last season's keepers on its own (a Sleeper draft it has); if not, you can say.
-  const prevKnown = (S.rosters?.draft_seasons || []).map(String).includes(s1);
-  const base = { s0, s1, keptNow, keptPrev, prevKnown, markedPrev: (k.prior?.[s1] || []).includes(pid) };
-  if (keptNow && keptPrev) return { ...base, ok: false, why: `Kept in ${s1} and ${s0}. A player can't be kept 3 straight years.` };
-  if (keptNow) return { ...base, ok: true, round: rules.second_year_round, why: `Kept in ${s0}, so a 2nd straight year costs a round-${rules.second_year_round} pick.` };
+  const s0 = keeperSeason();
+  const cur = (S.rosters?.drafts?.[pid] || []).find((p) => String(p.season) === s0);
+  const keptNow = !!cur?.keeper || (k.kept?.[s0] || []).includes(pid);
+  const base = { s0, keptNow, blocked: (k.blocked || []).includes(pid) };
+  if (base.blocked) return { ...base, ok: false, why: "You marked him as not keepable." };
+  if (keptNow) return { ...base, ok: true, round: rules.second_year_round, why: `Kept in ${s0}, so keeping him again costs a round-${rules.second_year_round} pick.` };
   if (cur?.round) return { ...base, ok: true, round: cur.round, why: `First year as a keeper: the round he was drafted in ${s0}.` };
   return { ...base, ok: true, round: rules.undrafted_round, why: `Not drafted in ${s0} (a waiver or free-agent pickup): round ${rules.undrafted_round}.` };
 }
@@ -1103,7 +1100,7 @@ function keeperButton(pid, compact = false) {
   const cls = `keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}${rule.ok ? "" : " banned"}`;
   const common = `data-keeper="${esc(pid)}"${compact ? ` data-kv="compact"` : ""} aria-pressed="${on}"`;
   if (!rule.ok) {
-    const title = `Can't be kept: ${rule.why}${on ? " Click to take him off your keepers." : ""}`;
+    const title = `Not keepable: you marked him that way (undo it in his profile).${on ? " Click to take him off your keepers." : ""}`;
     return `<button type="button" class="${cls}" ${common} ${on ? "" : "disabled"} title="${esc(title)}" aria-label="${esc(title)}"><s>K</s>${compact ? "" : " Can't keep"}</button>`;
   }
   const r = rule.round;
@@ -1112,15 +1109,14 @@ function keeperButton(pid, compact = false) {
   return `<button type="button" class="${cls}" ${common} title="${esc(title)}" aria-label="${esc(title)}">${label}</button>`;
 }
 
-// In a profile: the rule in words, and (when the app can't see last season) "kept the year before too".
+// In a profile: the keeper cost in words, and your "Not keepable" switch.
 function keeperDetail(pid) {
   if (!S.rosters?.keeper?.enabled) return "";
   const rule = keeperRule(pid);
-  const ask = rule.keptNow && !rule.prevKnown
-    ? ` <label class="keep-prior" title="Last season's keepers aren't in the draft data the app has. Tick if he was kept then too."><input type="checkbox" data-keep-prior="${esc(pid)}" data-season="${rule.s1}"${rule.markedPrev ? " checked" : ""}> Also kept in ${rule.s1}</label>` : "";
-  return `<div class="keep-rule${rule.ok ? "" : " banned"}">${rule.ok ? `Keeper cost: <b>${roundLabel(rule.round)} round</b>. ` : "<b>Can't be kept.</b> "}${esc(rule.why)}${ask}</div>`;
+  const block = `<button type="button" class="keep-block${rule.blocked ? " on" : ""}" data-keep-block="${esc(pid)}" aria-pressed="${rule.blocked}"
+    title="${rule.blocked ? "Click to make him keepable again" : "Mark him as not keepable (for example, kept too many years in a row)"}">🚫 ${rule.blocked ? "Not keepable" : "Mark not keepable"}</button>`;
+  return `<div class="keep-rule${rule.ok ? "" : " banned"}">${rule.ok ? `Keeper cost: <b>${roundLabel(rule.round)} round</b>. ${esc(rule.why)}` : "<b>Not keepable.</b>"} ${block}</div>`;
 }
-
 function refreshKeeperBits(pids) {
   for (const pid of pids) {
     document.querySelectorAll(`[data-keeper="${CSS.escape(pid)}"]`).forEach((b) => (b.outerHTML = keeperButton(pid, b.dataset.kv === "compact")));
@@ -1136,14 +1132,14 @@ async function toggleKeeper(pid) {
   } catch (e) { alert(e.message); }
 }
 
-async function setKeeperPrior(pid, season, on) {
+async function setKeeperBlocked(pid, on) {
   try {
-    const r = await api("/api/league/keeper_prior", { player_id: pid, season, on });
-    S.rosters.keeper.prior = r.prior;
+    rosterChanged((await api("/api/league/keeper_block", { player_id: pid, on })).rosters);
     refreshKeeperBits([pid]);
-    renderBoard();
   } catch (e) { alert(e.message); }
-}const availMatch = (pid) => !S.avail || ownership(pid) === S.avail;
+}
+
+const availMatch = (pid) => !S.avail || ownership(pid) === S.avail;
 
 function showRosters() {
   const r = S.rosters;
@@ -2300,8 +2296,9 @@ function bind() {
     catch (err) { $("#mtMeta").textContent = err.message; }
   });
   // Keeper on/off buttons (roster table and player profile). Capture so the row's own click doesn't open the profile.
-  document.addEventListener("change", (e) => {
-    const c = e.target.closest("[data-keep-prior]"); if (c) setKeeperPrior(c.dataset.keepPrior, c.dataset.season, c.checked);
+  document.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-keep-block]"); if (!c) return;
+    e.stopPropagation(); setKeeperBlocked(c.dataset.keepBlock, c.getAttribute("aria-pressed") !== "true");
   });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-keeper]"); if (!b) return;

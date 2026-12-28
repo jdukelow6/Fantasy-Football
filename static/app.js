@@ -116,26 +116,64 @@ async function switchAppMode(mode) {
   location.reload();  // everything (league, rosters, board, rankings, tabs) reloads for the other mode
 }
 
-// ---------- league pills: every saved Sleeper league for this mode ----------
-const LP = { data: null, connecting: false };
+// ---------- league pills: every saved league (Sleeper, CBS, ESPN, your own) for this mode ----------
+// LP.connecting: null, "menu" (pick a site), or the site whose form is open.
+const LP = { data: null, connecting: null };
+const SITE_TAG = { cbs: "CBS", espn: "ESPN" };
 
 async function loadLeaguePills() {
   try { LP.data = await api("/api/leagues"); } catch { LP.data = null; }
   renderLeaguePills();
 }
 
+const typeSelect = (id, val) => `<select id="${id}" aria-label="League type">${["redraft", "keeper", "dynasty"].map((v) => `<option value="${v}"${v === val ? " selected" : ""}>${v[0].toUpperCase() + v.slice(1)}</option>`).join("")}</select>`;
+
+function connectPanel(d) {
+  const mode = S.appMode === "dynasty" ? "dynasty" : "redraft";
+  const close = `<button type="button" class="lp-close" id="lpCancel" aria-label="Close">×</button>`;
+  if (LP.connecting === "menu") return `<div class="lp-pop" role="dialog" aria-label="Connect a league">${close}<h4>Connect a league</h4>
+      <button type="button" class="lp-site" data-site="sleeper"><b>Sleeper</b><span>Every league you're in, from your username</span></button>
+      <button type="button" class="lp-site" data-site="cbs"><b>CBS Sports</b><span>With your CBS access token</span></button>
+      <button type="button" class="lp-site" data-site="espn"><b>ESPN</b><span>League ID, plus two cookies if it's private</span></button></div>`;
+  if (LP.connecting === "sleeper") return `<form class="lp-pop" id="lpForm" data-site="sleeper">${close}<h4>Sleeper</h4>
+      <label>Sleeper username<input id="lpUser" value="${esc(d?.username || localStorage.getItem("sleeperUser") || "")}" autocomplete="off"></label>
+      <p class="hint small">Adds every league you're in. Dynasty leagues go to Dynasty, the rest to Redraft. Checked again once a day.</p>
+      <button type="submit" class="primary">Connect all</button></form>`;
+  if (LP.connecting === "cbs") return `<form class="lp-pop" id="lpForm" data-site="cbs">${close}<h4>CBS Sports</h4>
+      <label>League name or address<input id="lpCbsLeague" placeholder="myleague  or  https://myleague.football.cbssports.com" autocomplete="off"></label>
+      <label>Access token<input id="lpCbsToken" type="password" placeholder="Paste the token (or the whole api.cbssports.com address)" autocomplete="off" spellcheck="false"></label>
+      <div class="lp-row"><label>Type ${typeSelect("lpCbsType", mode)}</label>
+        <label>Scoring <select id="lpCbsPreset"><option value="ppr">PPR</option><option value="half">Half PPR</option><option value="std">Standard</option></select></label></div>
+      <details class="hint small"><summary>Where do I get the token?</summary><ol>
+        <li>In your normal browser, sign in at cbssports.com and open your league.</li>
+        <li>Open the developer tools (F12) → <b>Network</b> tab, type <code>access_token</code> in its filter, then reload the page.</li>
+        <li>Click any request to <code>api.cbssports.com</code> and copy its whole address (or just the value after <code>access_token=</code>). Paste it above.</li></ol>
+        The token is saved only on this computer and sent only to CBS. It expires now and then; paste a fresh one when the app asks.</details>
+      <button type="submit" class="primary">Connect</button></form>`;
+  if (LP.connecting === "espn") return `<form class="lp-pop" id="lpForm" data-site="espn">${close}<h4>ESPN</h4>
+      <label>League ID or address<input id="lpEspnLeague" placeholder="https://fantasy.espn.com/football/league?leagueId=…" autocomplete="off"></label>
+      <label>espn_s2 cookie<input id="lpEspnS2" type="password" placeholder="Only for a private league" autocomplete="off" spellcheck="false"></label>
+      <label>SWID cookie<input id="lpEspnSwid" type="password" placeholder="{XXXXXXXX-XXXX-…}" autocomplete="off" spellcheck="false"></label>
+      <label>Type <select id="lpEspnType"><option value="">From ESPN's settings</option><option value="redraft">Redraft</option><option value="keeper">Keeper</option><option value="dynasty">Dynasty</option></select></label>
+      <details class="hint small"><summary>Where do I get the cookies?</summary><ol>
+        <li>In your normal browser, sign in at espn.com and open your fantasy league.</li>
+        <li>Open the developer tools (F12) → <b>Application</b> tab (Firefox: <b>Storage</b>) → <b>Cookies</b> → <code>https://fantasy.espn.com</code>.</li>
+        <li>Copy the values of <code>espn_s2</code> and <code>SWID</code> into the two boxes.</li></ol>
+        They're saved only on this computer and sent only to ESPN. They last about a year; paste fresh ones if the app says they expired.</details>
+      <button type="submit" class="primary">Connect</button></form>`;
+  return "";
+}
+
 function renderLeaguePills(msg) {
   const d = LP.data;
   const typeIcon = { dynasty: "👑", keeper: "🔒", redraft: "" };
   const pills = (d?.leagues || []).map((l) => `<span class="lpill${l.active ? " on" : ""}${l.custom ? " custom" : ""}" title="${esc(l.full_name || l.name)} · ${l.teams || "?"} teams · ${esc(l.type)}${l.active ? " (active)" : " · click to switch"}">
-      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${typeIcon[l.type] ? `<span aria-hidden="true">${typeIcon[l.type]}</span> ` : ""}${esc(l.name)}</button>${l.custom ? "" : `<button type="button" class="lpill-x" data-disconnect="${esc(l.league_id)}" title="Disconnect ${esc(l.name)}" aria-label="Disconnect ${esc(l.name)}">×</button>`}</span>`).join("");
-  const add = LP.connecting
-    ? `<form class="lpill-form" id="lpForm"><input id="lpUser" placeholder="Sleeper username" value="${esc(d?.username || localStorage.getItem("sleeperUser") || "")}" autocomplete="off" aria-label="Sleeper username">
-        <button type="submit" class="lpill-ok">Connect all</button><button type="button" class="lpill-x" id="lpCancel" aria-label="Cancel">×</button></form>`
-    : `<button type="button" class="lpill add" id="lpAdd" title="${d?.username ? `Look for new leagues for ${esc(d.username)} (also checked once a day)` : "Connect every Sleeper league you're in"}">${d?.leagues?.length ? "+" : "+ Connect your Sleeper leagues"}</button>`;
-  const none = d && !d.leagues.length && !LP.connecting ? `<span class="lpill-none">No ${S.appMode === "dynasty" ? "dynasty" : "redraft"} leagues</span>` : "";
-  $("#leaguePills").innerHTML = none + pills + add + (msg ? `<span class="lpill-msg">${esc(msg)}</span>` : "");
-  if (LP.connecting) { const i = $("#lpUser"); i.focus(); i.select(); }
+      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${typeIcon[l.type] ? `<span aria-hidden="true">${typeIcon[l.type]}</span> ` : ""}${esc(l.name.replace(/ \((CBS|ESPN)\)$/, ""))}${SITE_TAG[l.site] ? ` <span class="lpill-site">${SITE_TAG[l.site]}</span>` : ""}</button>${l.custom ? "" : `<button type="button" class="lpill-x" data-disconnect="${esc(l.league_id)}" title="Disconnect ${esc(l.name)}" aria-label="Disconnect ${esc(l.name)}">×</button>`}</span>`).join("");
+  const add = `<button type="button" class="lpill add" id="lpAdd" aria-expanded="${!!LP.connecting}" title="Connect leagues from Sleeper, CBS or ESPN">${d?.leagues?.length ? "+" : "+ Connect your leagues"}</button>`;
+  const none = d && !d.leagues.length ? `<span class="lpill-none">No ${S.appMode === "dynasty" ? "dynasty" : "redraft"} leagues</span>` : "";
+  $("#leaguePills").innerHTML = none + pills + `<span class="lp-anchor">${add}${connectPanel(d)}</span>` + (msg && !LP.connecting ? `<span class="lpill-msg">${esc(msg)}</span>` : "");
+  if (msg && LP.connecting && $("#lpForm")) $("#lpForm button[type=submit]").insertAdjacentHTML("beforebegin", `<p class="lp-err">${esc(msg)}</p>`);
+  $("#lpForm input")?.focus();
 }
 
 function reloadKeepingTab() {
@@ -144,12 +182,14 @@ function reloadKeepingTab() {
 }
 
 async function leaguePillClick(e) {
-  const go = e.target.closest("[data-league]"), x = e.target.closest("[data-disconnect]");
-  if (e.target.closest("#lpAdd")) { LP.connecting = true; renderLeaguePills(); return; }
-  if (e.target.closest("#lpCancel")) { LP.connecting = false; renderLeaguePills(); return; }
+  const go = e.target.closest("[data-league]"), x = e.target.closest("[data-disconnect]"), site = e.target.closest(".lp-site");
+  if (e.target.closest("#lpAdd")) { LP.connecting = LP.connecting ? null : "menu"; renderLeaguePills(); return; }
+  if (e.target.closest("#lpCancel")) { LP.connecting = null; renderLeaguePills(); return; }
+  if (site) { LP.connecting = site.dataset.site; renderLeaguePills(); return; }
   if (x) {
     const l = LP.data.leagues.find((p) => p.league_id === x.dataset.disconnect);
-    if (!confirm(`Disconnect ${l?.name || "this league"}? It stays on Sleeper; you can connect it again with +.`)) return;
+    const where = { cbs: "CBS", espn: "ESPN" }[l?.site] || "Sleeper";
+    if (!confirm(`Disconnect ${l?.name || "this league"}? It stays on ${where}; you can connect it again with +.${l?.site ? " Its saved login is deleted from this computer." : ""}`)) return;
     try { await api("/api/leagues/disconnect", { league_id: x.dataset.disconnect }); } catch (err) { renderLeaguePills(err.message); return; }
     reloadKeepingTab(); return;
   }
@@ -166,19 +206,36 @@ async function leaguePillClick(e) {
 async function leagueConnectSubmit(e) {
   if (e.target.id !== "lpForm") return;
   e.preventDefault();
-  const name = $("#lpUser").value.trim();
-  if (!name) return;
-  localStorage.setItem("sleeperUser", name);
-  $("#lpForm button[type=submit]").disabled = true;
-  $("#lpForm button[type=submit]").textContent = "Connecting…";
+  const site = e.target.dataset.site, btn = $("#lpForm button[type=submit]");
+  const v = (id) => $(id).value.trim();
+  let url, body;
+  if (site === "sleeper") {
+    if (!v("#lpUser")) return;
+    localStorage.setItem("sleeperUser", v("#lpUser"));
+    url = "/api/leagues/connect"; body = { username: v("#lpUser") };
+  } else if (site === "cbs") {
+    url = "/api/leagues/cbs"; body = { league: v("#lpCbsLeague"), token: v("#lpCbsToken"), league_type: $("#lpCbsType").value, preset: $("#lpCbsPreset").value };
+  } else {
+    url = "/api/leagues/espn"; body = { league: v("#lpEspnLeague"), espn_s2: v("#lpEspnS2"), swid: v("#lpEspnSwid"), league_type: $("#lpEspnType").value };
+  }
+  btn.disabled = true; btn.textContent = "Connecting…";
   try {
-    const r = await api("/api/leagues/connect", { username: name });
-    LP.connecting = false;
-    if (r.added.length || !LP.data?.leagues?.some((l) => l.active)) { reloadKeepingTab(); return; }
-    LP.data = r; renderLeaguePills(`No new leagues · ${r.total} connected`);
-  } catch (err) { LP.connecting = true; renderLeaguePills(err.message); }
+    const r = await api(url, body);
+    LP.connecting = null;
+    if (site === "sleeper" && !r.added.length && LP.data?.leagues?.some((l) => l.active)) { LP.data = r; renderLeaguePills(`No new leagues · ${r.total} connected`); return; }
+    if (site !== "sleeper" && r.mode !== (S.appMode === "dynasty" ? "dynasty" : "redraft")) {
+      LP.data = r; renderLeaguePills(`${r.name} connected under ${r.mode === "dynasty" ? "👑 Dynasty" : "🔁 Redraft"}`); return;
+    }
+    reloadKeepingTab();
+  } catch (err) { btn.disabled = false; btn.textContent = "Connect"; renderLeaguePillsKeep(err.message); }
 }
 
+// Re-show a form with its error, keeping what was typed (the passwords too, so nothing needs re-pasting).
+function renderLeaguePillsKeep(msg) {
+  const vals = [...document.querySelectorAll("#lpForm input, #lpForm select")].map((i) => [i.id, i.value]);
+  renderLeaguePills(msg);
+  for (const [id, val] of vals) if ($("#" + id)) $("#" + id).value = val;
+}
 async function startSync(season) {
   try {
     await api("/api/sync", { season: season || $("#syncSeason").value });
@@ -2300,7 +2357,7 @@ async function init() {
     loadLeaguePills();
     const lg = await api("/api/league");
     S.leagueTeams = lg.config.teams;
-    if (lg.config.source === "sleeper" || lg.config.source === "custom") {
+    if (["sleeper", "custom", "cbs", "espn"].includes(lg.config.source)) {
       try { setRosters((await api("/api/league/rosters")).rosters); } catch { setRosters(null); } // offline: no ownership
     }
     await loadBoard();

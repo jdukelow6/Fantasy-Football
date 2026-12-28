@@ -1,0 +1,142 @@
+"""ESPN fantasy football leagues, through ESPN's fantasy API (lm-api-reads.fantasy.espn.com, v3).
+
+A public league needs only its ID. A private league needs two cookies from your logged-in ESPN
+browser session, espn_s2 and SWID (see the README). They're saved on this computer only, in the
+"espn_cookies" setting, never in the league settings the page sees, and are sent only to ESPN.
+ESPN players are matched to the app's (Sleeper) players by name, position and NFL team, like CBS.
+"""
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import cbs
+import db
+
+API = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leagues/{league}"
+COOKIES = "espn_cookies"
+
+PRO_TEAMS = {1: "ATL", 2: "BUF", 3: "CHI", 4: "CIN", 5: "CLE", 6: "DAL", 7: "DEN", 8: "DET", 9: "GB", 10: "TEN",
+             11: "IND", 12: "KC", 13: "LV", 14: "LAR", 15: "MIA", 16: "MIN", 17: "NE", 18: "NO", 19: "NYG", 20: "NYJ",
+             21: "PHI", 22: "ARI", 23: "PIT", 24: "LAC", 25: "SF", 26: "SEA", 27: "TB", 28: "WAS", 29: "CAR", 30: "JAX",
+             33: "BAL", 34: "HOU"}
+POSITIONS = {1: "QB", 2: "RB", 3: "WR", 4: "TE", 5: "K", 16: "DEF"}
+# ESPN lineup slot ids -> the app's (Sleeper) slot names. 20 is the bench, 21 IR.
+SLOTS = {0: "QB", 2: "RB", 4: "WR", 6: "TE", 23: "FLEX", 7: "SUPER_FLEX", 3: "WRRB_FLEX", 5: "REC_FLEX", 16: "DEF", 17: "K"}
+
+
+class EspnError(ValueError):
+    pass
+
+
+def parse_paste(league, espn_s2, swid):
+    """League: an ID or a fantasy.espn.com address with ?leagueId=. Cookies: as copied (quotes,
+    'espn_s2=' prefixes and a whole Cookie header are all fine)."""
+    league, espn_s2, swid = (league or "").strip(), (espn_s2 or "").strip(), (swid or "").strip()
+    m = re.search(r"leagueId=(\d+)", league)
+    league = m.group(1) if m else league
+    if not league.isdigit():
+        raise EspnError("Enter your ESPN league's ID, or paste its address (it has leagueId=... in it)")
+    for text in (espn_s2, swid):  # a whole Cookie header pasted into either box
+        for k, v in re.findall(r"(espn_s2|SWID)=([^;\s]+)", text):
+            if k == "espn_s2":
+                espn_s2 = v
+            else:
+                swid = v
+    espn_s2 = urllib.parse.unquote(espn_s2.strip('"\'')) if espn_s2 else ""
+    swid = swid.strip('"\'')
+    if swid and not swid.startswith("{"):
+        swid = "{" + swid.strip("{}") + "}"
+    if bool(espn_s2) != bool(swid):
+        raise EspnError("A private league needs both cookies: espn_s2 and SWID")
+    return league, espn_s2, swid
+
+
+def _season():
+    return int((db.get_setting("nfl_state") or {}).get("season") or time.strftime("%Y"))
+
+
+def get(league, cookies, views, season=None):
+    q = urllib.parse.urlencode([("view", v) for v in views])
+    url = API.format(season=season or _season(), league=league) + "?" + q
+    headers = {"User-Agent": "FantasyFootballAnalyzer/1.0 (local app)", "Accept": "application/json"}
+    if cookies and cookies.get("espn_s2"):
+        headers["Cookie"] = f"espn_s2={urllib.parse.quote(cookies['espn_s2'], safe='%')}; SWID={cookies['swid']}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=25) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise EspnError("ESPN says this league is private, or the espn_s2 / SWID cookies are wrong or expired. "
+                            "Copy them again from your logged-in browser.") from None
+        if e.code == 404:
+            raise EspnError("ESPN has no league with that ID this season") from None
+        raise EspnError(f"ESPN answered {e.code}") from None
+    except urllib.error.URLError as e:
+        raise OSError(f"Couldn't reach ESPN: {e.reason}") from None
+    except ValueError:
+        raise EspnError("ESPN sent back something that isn't league data") from None
+
+
+def save_cookies(league, espn_s2, swid):
+    all_ = db.get_setting(COOKIES) or {}
+    all_[league] = {"espn_s2": espn_s2, "swid": swid}
+    db.set_setting(COOKIES, all_)
+
+
+def cookies_for(league):
+    return (db.get_setting(COOKIES) or {}).get(league)
+
+
+def forget_cookies(league):
+    all_ = db.get_setting(COOKIES) or {}
+    if all_.pop(league, None) is not None:
+        db.set_setting(COOKIES, all_)
+
+
+def _team_name(t):
+    return t.get("name") or f"{t.get('location', '')} {t.get('nickname', '')}".strip() or f"Team {t.get('id')}"
+
+
+def league_info(league, cookies):
+    d = get(league, cookies, ["mSettings", "mTeam"])
+    s = d.get("settings") or {}
+    rec = next((i.get("points", 0) for i in (s.get("scoringSettings") or {}).get("scoringItems") or [] if i.get("statId") == 53), 0)
+    slots = []
+    for sid, n in ((s.get("rosterSettings") or {}).get("lineupSlotCounts") or {}).items():
+        name = SLOTS.get(int(sid))
+        slots += [name] * int(n or 0) if name else []
+    order = ["QB", "RB", "WR", "TE", "FLEX", "WRRB_FLEX", "REC_FLEX", "SUPER_FLEX", "K", "DEF"]
+    slots.sort(key=lambda x: order.index(x))
+    swid = (cookies or {}).get("swid", "").lower()
+    mine = next((t["id"] for t in d.get("teams") or [] if swid and swid in [str(o).lower() for o in t.get("owners") or []]), None)
+    keepers = (s.get("draftSettings") or {}).get("keeperCount") or 0
+    return {"name": s.get("name") or f"ESPN league {league}", "teams": len(d.get("teams") or []) or s.get("size") or 12,
+            "roster": slots, "preset": "ppr" if rec >= 1 else "half" if rec >= 0.5 else "std",
+            "type": "keeper" if keepers else "redraft", "my_roster_id": mine, "max_keepers": keepers}
+
+
+def rosters(league, cookies):
+    d = get(league, cookies, ["mTeam", "mRoster"])
+    members = {m.get("id"): m.get("displayName") or "" for m in d.get("members") or []}
+    match, teams, owners, unmatched = cbs._Matcher(), [], {}, []
+    for t in d.get("teams") or []:
+        n = 0
+        for e in ((t.get("roster") or {}).get("entries")) or []:
+            p = ((e.get("playerPoolEntry") or {}).get("player")) or {}
+            pid = match.find({"fullname": p.get("fullName"), "position": POSITIONS.get(p.get("defaultPositionId"), ""),
+                              "pro_team": PRO_TEAMS.get(p.get("proTeamId"), "")})
+            if not pid:
+                unmatched.append(p.get("fullName") or "?")
+                continue
+            slot = e.get("lineupSlotId")
+            owners[pid] = {"roster_id": t["id"], "slot": "bench" if slot == 20 else "IR" if slot == 21 else "starter"}
+            n += 1
+        r = ((t.get("record") or {}).get("overall")) or {}
+        teams.append({"roster_id": t["id"], "owner_id": None, "name": _team_name(t),
+                      "owner": ", ".join(members.get(o, "") for o in t.get("owners") or [] if members.get(o)),
+                      "wins": r.get("wins", 0), "losses": r.get("losses", 0), "ties": r.get("ties", 0), "players": n})
+    teams.sort(key=lambda t: (-t["wins"], t["losses"], t["name"].lower()))
+    return {"teams": teams, "owners": owners, "unmatched": unmatched[:50], "fetched_at": int(time.time())}

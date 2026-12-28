@@ -188,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/leagues/connect", self.post_leagues_connect),
             ("/api/leagues/activate", self.post_leagues_activate),
             ("/api/leagues/disconnect", self.post_leagues_disconnect),
+            ("/api/leagues/cbs", self.post_leagues_cbs),
+            ("/api/leagues/espn", self.post_leagues_espn),
             ("/api/league/import", self.post_league_import),
             ("/api/league/myteam", self.post_league_myteam),
             ("/api/league/rosters/refresh", self.post_rosters_refresh),
@@ -261,6 +263,16 @@ class Handler(BaseHTTPRequestHandler):
     def post_leagues_activate(self, path, q):
         cfg = self._league_call(league.activate, self._read_json().get("league_id"))
         self._json({"league": cfg.get("name"), **league.saved_leagues()})
+
+    def post_leagues_cbs(self, path, q):
+        b = self._read_json()
+        out = self._league_call(league.connect_cbs, b.get("token"), b.get("league"), b.get("league_type"), b.get("preset"))
+        self._json({**out, **league.saved_leagues()})
+
+    def post_leagues_espn(self, path, q):
+        b = self._read_json()
+        out = self._league_call(league.connect_espn, b.get("league"), b.get("espn_s2"), b.get("swid"), b.get("league_type"))
+        self._json({**out, **league.saved_leagues()})
 
     def post_leagues_disconnect(self, path, q):
         out = self._league_call(league.disconnect, self._read_json().get("league_id"))
@@ -481,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_league(self, path, q):
         cfg = league.save_config(self._read_json())
-        if cfg.get("source") != "sleeper":
+        if cfg.get("source") not in ("sleeper", "cbs", "espn"):
             db.set_setting("league_rosters", None)  # a standard format has no league rosters
         self._json({"config": cfg})
 

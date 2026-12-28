@@ -5,7 +5,9 @@ can be used as-is: points = sum(stat_value * scoring[stat]).
 """
 import time
 
+import cbs
 import db
+import espn
 import sleeper
 
 _BASE_SCORING = {
@@ -183,6 +185,8 @@ def get_rosters(max_age=ROSTER_MAX_AGE):
         data = _custom_rosters(custom)
         return {**data, "my_roster_id": cfg.get("my_roster_id"), "custom": True, "drafts": {}, "draft_seasons": [],
                 "keeper": {"enabled": ltype == "keeper", "max": custom.get("max_keepers") or 0, "players": get_keepers(cfg)}}
+    if cfg.get("source") in (CBS, ESPN):
+        return _site_rosters(cfg, ltype, max_age)
     if cfg.get("source") != "sleeper":
         return None
     data = db.get_setting("league_rosters")
@@ -335,7 +339,7 @@ def get_keepers(cfg=None):
 
 def set_keeper(player_id, on):
     cfg = get_config()
-    if cfg.get("source") not in ("sleeper", CUSTOM):
+    if cfg.get("source") not in ("sleeper", CUSTOM, CBS, ESPN):
         raise ValueError("Connect or create a league first")
     pid, lid = str(player_id), str(cfg.get("league_id"))
     if on:
@@ -424,7 +428,7 @@ def _stash_active(data):
     """Copy the current mode's active league settings back into the list."""
     c = get_config()
     lid = str(c.get("league_id") or "")
-    if c.get("source") == "sleeper" and lid in data["leagues"]:
+    if c.get("source") in ("sleeper", CBS, ESPN) and lid in data["leagues"]:
         data["leagues"][lid]["cfg"] = c
 
 
@@ -474,7 +478,7 @@ def connect_all(username):
     # A mode with no league yet starts on its first one.
     for m in db.MODES:
         a = db.get_setting_for(m, "league_config") or {}
-        if a.get("source") in ("sleeper", CUSTOM) and (a.get("source") == CUSTOM or str(a.get("league_id")) in data["leagues"]):
+        if a.get("source") in ("sleeper", CUSTOM, CBS, ESPN) and (a.get("source") == CUSTOM or str(a.get("league_id")) in data["leagues"]):
             continue
         first = next((e for e in data["leagues"].values() if e["mode"] == m), None)
         if first:
@@ -497,7 +501,8 @@ def saved_leagues():
     mode, active = db.get_mode(), get_config()
     pills = [{"league_id": lid, "name": _short(e["cfg"].get("name")), "full_name": e["cfg"].get("name"),
               "teams": e["cfg"].get("teams"), "type": e["cfg"].get("league_type_override") or e["cfg"].get("league_type") or "redraft",
-              "active": active.get("source") == "sleeper" and str(active.get("league_id")) == lid}
+              "site": e["cfg"].get("source"),
+              "active": active.get("source") in ("sleeper", CBS, ESPN) and str(active.get("league_id")) == lid}
              for lid, e in sorted(data["leagues"].items(), key=lambda kv: kv[1].get("added_at", 0)) if e["mode"] == mode]
     custom = get_custom()
     if custom:
@@ -534,10 +539,14 @@ def disconnect(league_id):
     db.set_setting(SAVED, data)
     for m in db.MODES:
         a = db.get_setting_for(m, "league_config") or {}
-        if a.get("source") == "sleeper" and str(a.get("league_id")) == league_id:
+        if a.get("source") in ("sleeper", CBS, ESPN) and str(a.get("league_id")) == league_id:
             nxt = next((e["cfg"] for e in data["leagues"].values() if e["mode"] == m), None)
             db.set_setting_for(m, "league_config", nxt or default_config())
             db.set_setting_for(m, "league_rosters", None)
+    if entry["cfg"].get("source") == CBS:
+        cbs.forget_token(entry["cfg"].get("cbs_league"))
+    if entry["cfg"].get("source") == ESPN:
+        espn.forget_cookies(entry["cfg"].get("espn_league"))
     return {"removed": _short(entry["cfg"].get("name"))}
 
 
@@ -549,3 +558,86 @@ def remember(cfg):
     lid = str(cfg["league_id"])
     data["leagues"][lid] = {"cfg": cfg, "mode": db.get_mode(), "added_at": (data["leagues"].get(lid) or {}).get("added_at") or int(time.time())}
     db.set_setting(SAVED, data)
+
+
+# ---------- CBS Sports leagues, with your own access token (see cbs.py) ----------
+CBS = "cbs"
+
+
+def connect_cbs(token, league_name, league_type="redraft", preset="ppr"):
+    """Check the token with CBS, read the league and save it with the other leagues.
+    league_type (redraft / keeper / dynasty) picks the mode its pill shows in."""
+    token, lg = cbs.parse_paste(token, league_name)
+    info = cbs.league_info(token, lg)  # raises if CBS refuses the token
+    ltype = league_type if league_type in ("redraft", "keeper", "dynasty") else "redraft"
+    preset = preset if preset in PRESETS else "ppr"
+    cbs.save_token(lg, token)
+    lid = f"cbs:{lg}"
+    data = _load_saved()
+    _stash_active(data)
+    old = (data["leagues"].get(lid) or {}).get("cfg") or {}
+    cfg = {**default_config(), "source": CBS, "league_id": lid, "cbs_league": lg, "name": f"{info['name']} (CBS)",
+           "teams": max(2, min(32, info["teams"])), "roster": old.get("roster") or list(DEFAULT_ROSTER), "preset": preset,
+           "scoring": dict(PRESETS[preset]["scoring"]), "league_type": ltype,
+           "my_roster_id": info["my_roster_id"] or old.get("my_roster_id")}
+    mode = _mode_of(ltype)
+    data["leagues"][lid] = {"cfg": cfg, "mode": mode, "added_at": (data["leagues"].get(lid) or {}).get("added_at") or int(time.time())}
+    db.set_setting(SAVED, data)
+    if mode == db.get_mode():  # open it now if it belongs to the mode you're in
+        db.set_setting("league_config", cfg)
+        db.set_setting("league_rosters", None)
+    return {"name": info["name"], "mode": mode, "my_team": bool(cfg["my_roster_id"])}
+
+
+# ---------- ESPN leagues: public by ID, private with your espn_s2 / SWID cookies (see espn.py) ----------
+ESPN = "espn"
+
+
+def connect_espn(league_ref, espn_s2="", swid="", league_type=None):
+    lg, s2, sw = espn.parse_paste(league_ref, espn_s2, swid)
+    cookies = {"espn_s2": s2, "swid": sw} if s2 else None
+    info = espn.league_info(lg, cookies)  # raises if ESPN refuses
+    if cookies:
+        espn.save_cookies(lg, s2, sw)
+    else:
+        espn.forget_cookies(lg)
+    ltype = league_type if league_type in ("redraft", "keeper", "dynasty") else info["type"]
+    lid = f"espn:{lg}"
+    data = _load_saved()
+    _stash_active(data)
+    old = (data["leagues"].get(lid) or {}).get("cfg") or {}
+    cfg = {**default_config(), "source": ESPN, "league_id": lid, "espn_league": lg, "name": f"{info['name']} (ESPN)",
+           "teams": max(2, min(32, info["teams"])), "roster": info["roster"] or list(DEFAULT_ROSTER), "preset": info["preset"],
+           "scoring": dict(PRESETS[info["preset"]]["scoring"]), "league_type": ltype, "max_keepers": info["max_keepers"],
+           "my_roster_id": info["my_roster_id"] or old.get("my_roster_id")}
+    mode = _mode_of(ltype)
+    data["leagues"][lid] = {"cfg": cfg, "mode": mode, "added_at": (data["leagues"].get(lid) or {}).get("added_at") or int(time.time())}
+    db.set_setting(SAVED, data)
+    if mode == db.get_mode():
+        db.set_setting("league_config", cfg)
+        db.set_setting("league_rosters", None)
+    return {"name": info["name"], "mode": mode, "my_team": bool(cfg["my_roster_id"])}
+
+
+def _site_fetch(cfg):
+    """Rosters from CBS or ESPN with the saved token / cookies."""
+    if cfg["source"] == CBS:
+        token = cbs.token_for(cfg.get("cbs_league"))
+        if not token:
+            raise ValueError("No CBS token saved. Connect the league again with +.")
+        return cbs.rosters(token, cfg["cbs_league"])
+    return espn.rosters(cfg["espn_league"], espn.cookies_for(cfg["espn_league"]))
+
+
+def _site_rosters(cfg, ltype, max_age):
+    data = db.get_setting("league_rosters")
+    if not data or data.get("league_id") != cfg["league_id"] or time.time() - data.get("fetched_at", 0) > max_age:
+        try:
+            data = {**_site_fetch(cfg), "league_id": cfg["league_id"]}
+            db.set_setting("league_rosters", data)
+        except (OSError, ValueError) as e:
+            if not data or data.get("league_id") != cfg["league_id"]:
+                return {"league_id": cfg["league_id"], "teams": [], "owners": {}, "error": str(e)}
+            data = {**data, "error": str(e)}  # keep showing the last copy
+    return {**data, "my_roster_id": cfg.get("my_roster_id"), "site": cfg["source"], "drafts": {}, "draft_seasons": [],
+            "keeper": {"enabled": ltype == "keeper", "max": cfg.get("max_keepers") or 0, "players": get_keepers(cfg)}}

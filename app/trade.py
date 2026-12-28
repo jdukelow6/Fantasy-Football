@@ -123,11 +123,11 @@ def _values(season, week, cfg):
 
 def analyze(season, week, league_type=None):
     cfg = league.get_config()
-    if cfg.get("source") not in ("sleeper", league.CUSTOM):
+    if cfg.get("source") not in ("sleeper", league.CUSTOM, league.CBS, league.ESPN):
         return {"connected": False}
     rosters = league.get_rosters()
     if not rosters or not rosters.get("teams"):
-        return {"connected": True, "teams": [], "error": "Couldn't load the league's rosters from Sleeper."}
+        return {"connected": True, "teams": [], "error": rosters.get("error") if rosters else "Couldn't load the league's rosters."}
     if not rosters["owners"]:
         return {"connected": True, "teams": [], "error": "Your league's teams have no players yet. Add them under League → Create your own league."}
     if not cfg.get("league_type") and cfg.get("source") == "sleeper":

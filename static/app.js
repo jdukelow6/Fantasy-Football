@@ -1359,12 +1359,14 @@ function renderStandings() {
     note = `<b>Breakdown</b> = your record if you played all ${d.normal.length - 1} other teams every week: a win for every team you outscored, a loss for every team that outscored you. It takes schedule luck out.
       <b>Exp. wins</b> = your breakdown win rate times the games you played. <b>Luck</b> = actual wins minus expected wins (green = you won more than your scores deserved, red = fewer).`;
   } else if (ST.view === "median") {
-    head = `<th>#</th><th class="l">Team</th><th title="Head-to-head plus vs-median games">Record</th><th>Win %</th><th title="Head-to-head games">Head-to-head</th>
-      <th title="An extra game each week: win if you scored above the league median">vs median</th><th>PF</th><th title="Place compared with the normal standings">vs normal</th><th class="l">Each week vs the median</th>`;
+    head = `<th>#</th><th class="l">Team</th><th title="Head-to-head games">Head-to-head</th>
+      <th title="An extra game each week: win if you scored above the league median">vs median</th><th class="st-comb" title="Head-to-head plus vs-median games">Combined record</th><th>Win %</th>
+      <th>PF</th><th title="Place compared with the normal standings">vs normal</th><th class="l">Each week vs the median</th>`;
     rows = d.median.map((r) => `<tr class="${r.mine ? "st-mine" : ""}${r.rank === d.playoff_teams ? " st-cut" : ""}"><td><b>${r.rank}</b></td>${team(r)}
-      <td><b>${rec(r.cw, r.cl, r.ct)}</b></td><td>${pct(r.cpct)}</td><td class="dim">${rec(r.w, r.l, r.t)}</td><td>${rec(r.mw, r.ml, r.mt)}</td>
+      <td>${rec(r.w, r.l, r.t)}</td><td>${rec(r.mw, r.ml, r.mt)}</td>
+      <td class="st-comb"><b>${rec(r.cw, r.cl, r.ct)}</b></td><td>${pct(r.cpct)}</td>
       <td>${fmt(r.pf)}</td><td>${move(r.move)}</td><td class="l"><span class="st-strip">${medDots(r)}</span></td></tr>`).join("");
-    note = `<b>vs Median</b> = your head-to-head record plus an extra game each week against the league's median score: a win if you scored above the middle of the league that week, a loss if below.${d.median_on ? " Your league already plays this extra game, so Sleeper's official record includes it." : ""}`;
+    note = `<b>vs Median</b> = an extra game each week against the league's median score: a win if you scored above the middle of the league that week, a loss if below. <b>Combined record</b> = head-to-head + vs median, which sets the order here.${d.median_on ? " Your league already plays this extra game, so Sleeper's official record includes it." : ""}`;
   } else {
     head = `<th>#</th><th class="l">Team</th><th>Record</th><th>Win %</th><th title="Points for">PF</th><th title="Points against">PA</th><th title="Points per game">PPG</th><th class="l" title="Last 5 games">Last 5</th>`;
     rows = d.normal.map((r) => `<tr class="${r.mine ? "st-mine" : ""}${r.rank === d.playoff_teams ? " st-cut" : ""}"><td><b>${r.rank}</b>${r.rank <= d.playoff_teams ? ` <span class="st-po" title="Playoff spot">●</span>` : ""}</td>${team(r)}

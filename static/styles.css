@@ -635,3 +635,5 @@ tr.st-cut td { border-bottom: 2px dashed var(--gold); }
 .st-luck.lucky { background: color-mix(in srgb, #1a7f45 18%, transparent); color: #1a7f45; }
 .st-luck.unlucky { background: color-mix(in srgb, #b42318 15%, transparent); color: #b42318; }
 @media (prefers-color-scheme: dark) { .st-luck.lucky { color: #5fd49a; } .st-luck.unlucky { color: #ff8a7f; } }
+.st-table td.st-comb { background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 15px; }
+.st-table th.st-comb { color: var(--accent); }

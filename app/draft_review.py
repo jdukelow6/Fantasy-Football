@@ -90,6 +90,63 @@ def _draft(league_id, draft_id):
     return data
 
 
+MISSED_FLAG = 3  # games missed before a season counts as hurt by injury
+INJURED_NOW = {"Out", "IR", "PUP", "Doubtful", "Sus"}
+
+
+def _ranges(weeks):
+    """[3,4,5,9] -> 'weeks 3–5, 9'."""
+    out, start = [], None
+    for i, w in enumerate(weeks):
+        if start is None:
+            start = w
+        if i + 1 == len(weeks) or weeks[i + 1] != w + 1:
+            out.append(f"{start}" if start == w else f"{start}–{w}")
+            start = None
+    return ("week " if len(weeks) == 1 else "weeks ") + ", ".join(out)
+
+
+def _injuries(season, weeks, player_ids):
+    """Games each player missed while his NFL team played. Sleeper keeps no week-by-week injury
+    history, so a long absence is read as an injury; a current injury is named when Sleeper has one."""
+    # A team "played" a week when any of its players has stats for it: that skips byes, and games
+    # that have happened since the last sync, without needing the schedule.
+    games, played = set(), {}
+    for week, pid, _pos, team, _opp, st in rankings._load("weekly_stats", season):
+        if week > weeks or not rankings._played(st):
+            continue
+        if team:
+            games.add((team, week))
+        if pid in player_ids:
+            played.setdefault(pid, {})[week] = team
+    with db.connect() as conn:
+        info = {r["player_id"]: dict(r) for r in conn.execute(
+            f"SELECT player_id, team, injury_status, injury_body_part, injury_notes FROM players WHERE player_id IN ({','.join('?' * len(player_ids))})",
+            list(player_ids))}
+    current = str(season) == str((db.get_setting("nfl_state") or {}).get("season"))
+    out = {}
+    for pid in player_ids:
+        known, p = played.get(pid, {}), info.get(pid, {})
+        if p.get("team") is None and not known:
+            continue  # not on a team: nothing to compare with
+
+        def team_at(w):
+            return known[min(known, key=lambda k: (abs(k - w), -k))] if known else p.get("team")
+
+        missed = [w for w in range(1, weeks + 1) if w not in known and (team_at(w), w) in games]
+        hurt_now = current and p.get("injury_status") in INJURED_NOW
+        if len(missed) < MISSED_FLAG and not (hurt_now and missed):
+            continue
+        what = " – ".join(x for x in (p.get("injury_body_part"), p.get("injury_notes")) if x)
+        detail = f"Missed {len(missed)} game{'s' if len(missed) != 1 else ''} ({_ranges(missed)})"
+        if hurt_now:
+            detail += f"; currently {p['injury_status']}" + (f": {what}" if what else "")
+        elif not known:
+            detail += "; didn't play all season"
+        out[pid] = {"missed": len(missed), "detail": detail, "now": p.get("injury_status") if hurt_now else None}
+    return out
+
+
 def analyze(league_id=None, season=None):
     league_id = str(league_id or default_league_id() or "").strip()
     if not league_id:
@@ -130,6 +187,7 @@ def analyze(league_id=None, season=None):
         window = vors[lo:hi] or [0.0]
         return sum(window) / len(window)
 
+    hurt = _injuries(d["season"], weeks or 18, {p["player_id"] for p in d["picks"] if p.get("player_id")})
     pos_taken, out = {}, []
     for p in sorted(d["picks"], key=lambda x: x["pick_no"] or 0):
         pid = p["player_id"]
@@ -146,6 +204,7 @@ def analyze(league_id=None, season=None):
             "total": (r or {}).get("total", 0), "ppg": (r or {}).get("ppg", 0), "gp": (r or {}).get("gp", 0),
             "vor": round(vor, 1), "expected": round(exp, 1), "value": round(vor - exp, 1),
             "pos_gain": (pos_taken[pos] - r["pos_rank"]) if r else None,
+            "injury": hurt.get(pid),
             "team_name": d["team_names"].get(str(p["roster_id"])) or f"Team {p['roster_id']}",
         })
 

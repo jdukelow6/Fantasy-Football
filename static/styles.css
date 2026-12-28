@@ -152,7 +152,10 @@ dialog.wide { width: min(980px, 96vw); }
 .dr-grade { display: inline-block; width: 22px; text-align: center; border-radius: 4px; font-weight: 800; color: #fff; }
 .dr-grade.g-A { background: #1a7f45; } .dr-grade.g-B { background: #5a9e3a; } .dr-grade.g-C { background: #b8860b; }
 .dr-grade.g-D { background: #d0661d; } .dr-grade.g-F { background: #b42318; }
-.dr-board td { height: 62px; }
+.dr-board td { height: 62px; position: relative; }
+.dr-inj { position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border-radius: 3px; background: #d92d20; color: #fff;
+  font: 800 13px/14px system-ui, sans-serif; text-align: center; cursor: help; box-shadow: 0 0 0 1.5px var(--surface); }
+.dr-inj.inline { position: static; display: inline-block; vertical-align: 1px; box-shadow: none; }
 .dr-board td.steal { outline: 2px solid #1a7f45; outline-offset: -2px; }
 .dr-board td.bust { outline: 2px solid #b42318; outline-offset: -2px; }
 .dr-val { display: block; font-weight: 800; font-size: 11px; font-variant-numeric: tabular-nums; }

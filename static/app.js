@@ -1222,7 +1222,8 @@ function renderDraftReview() {
   const tip = (p) => `${p.name} (${p.position}, ${p.team || "FA"}), pick ${lbl(p)}, ${ordinal(p.pick_no)} overall by ${p.team_name}${p.keeper ? " (keeper)" : ""}
 Drafted as the ${ordinal(p.pos_drafted)} ${p.position}; finished ${p.pos_finish ? `${p.position}${p.pos_finish}, ${ordinal(p.finish)} overall` : "without a game"}
 ${fmt(p.total)} pts in ${p.gp} games (${fmt(p.ppg)}/game)
-Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick: ${signed(p.value, 1)}`;
+Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick: ${signed(p.value, 1)}${p.injury ? `\nInjury: ${p.injury.detail}` : ""}`;
+  const injIcon = (p) => p.injury ? `<span class="dr-inj" title="${esc(`Injury hurt his season: ${p.injury.detail}`)}" aria-label="Injury: ${esc(p.injury.detail)}">+</span>` : "";
   const shade = (p) => DR.color === "pos"
     ? drShade(p.pos_gain == null ? -0.6 : p.pos_gain / 25)
     : drShade(p.value / Math.max(60, d.max_value * 0.6));
@@ -1236,14 +1237,14 @@ Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick
     if (!p) return `<td></td>`;
     const tag = steals.has(p.pick_no) ? `<span class="dr-flag steal" title="One of the 10 best-value picks">★</span>` : busts.has(p.pick_no) ? `<span class="dr-flag bust" title="One of the 10 biggest busts">▼</span>` : "";
     return `<td class="dr-cell${steals.has(p.pick_no) ? " steal" : ""}${busts.has(p.pick_no) ? " bust" : ""}" style="${shade(p)}" title="${esc(tip(p))}">
-      <span class="md-lbl">${lbl(p)}${p.keeper ? " K" : ""} ${tag}</span>
+      ${injIcon(p)}<span class="md-lbl">${lbl(p)}${p.keeper ? " K" : ""} ${tag}</span>
       <button type="button" class="linkbtn" data-open="${esc(p.player_id)}">${esc(p.name)}</button>
       <span class="md-sub">${esc(posMove(p))}</span>
       <span class="dr-val">${DR.color === "pos" ? (p.pos_gain == null ? "–" : signed(p.pos_gain) + " spots") : signed(p.value)}</span></td>`;
   }).join("")}</tr>`).join("");
 
   const pickRow = (p) => `<li><span class="who">${headshot(p.player_id, p.position, p.team)}<span>
-      <button type="button" class="linkbtn" data-open="${esc(p.player_id)}"><b>${esc(p.name)}</b></button>
+      <button type="button" class="linkbtn" data-open="${esc(p.player_id)}"><b>${esc(p.name)}</b></button>${p.injury ? ` <span class="dr-inj inline" title="${esc(`Injury hurt his season: ${p.injury.detail}`)}">+</span>` : ""}
       <span class="dim small">${esc(p.team_name)} · pick ${lbl(p)}</span><br><span class="small">${esc(posMove(p))}</span></span></span>
       <span class="dr-big ${p.value >= 0 ? "up" : "down"}">${signed(p.value)}</span></li>`;
   const grades = d.grades.map((t) => `<tr><td><span class="dr-grade g-${t.grade}">${t.grade}</span></td><td class="l">${esc(t.name)}</td>
@@ -1263,7 +1264,7 @@ Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick
         <table class="dr-grades"><thead><tr><th></th><th class="l">Team</th><th title="Total value over draft slot, compared with the league average">vs avg</th><th class="l">Best pick</th><th class="l">Worst pick</th></tr></thead><tbody>${grades}</tbody></table>
         <h3 class="dr-sub">Best players nobody drafted</h3><ol class="dr-list">${und}</ol></section>
     </div>
-    <h3 class="mt-h">Draft board <span class="hint">· ★ = 10 best-value picks · ▼ = 10 biggest busts · hover a pick for details</span></h3>
+    <h3 class="mt-h">Draft board <span class="hint">· ★ = 10 best-value picks · ▼ = 10 biggest busts · <span class="dr-inj inline">+</span> = season hurt by injury (missed 3+ games, or out now) · hover a pick for details</span></h3>
     <div class="table-wrap"><table class="md-board dr-board">${head}<tbody>${body}</tbody></table></div>
     <p class="footnote"><b>Value over draft slot</b> = the player's season value over replacement (fantasy points above the best player who wouldn't start in this league, using this league's scoring and lineup; anything below replacement counts as 0) minus what that pick usually returns: the average of the players who finished within half a round of that spot overall. Example: a 9th-round pick who finishes 3rd overall is a big plus; a 1st-rounder who finishes 21st is a minus.
       <b>Position</b> view compares his place among players at his position when drafted (RB33 = 33rd RB taken) with where he finished (RB2). Draft grades rank teams by their total value over slot, compared with the league average.</p>`;

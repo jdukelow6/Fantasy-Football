@@ -1312,6 +1312,87 @@ Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick
       <b>Position</b> view compares his place among players at his position when drafted (RB33 = 33rd RB taken) with where he finished (RB2). Draft grades rank teams by their total value over slot, compared with the league average.</p>`;
 }
 
+// ---------- waiver wizard: how every pickup worked out ----------
+const WW = { data: null, filter: "" };
+const WW_GRADE = { great: "Great", good: "Good", ok: "OK", bad: "Bad", unused: "Never started" };
+
+async function loadWaivers(leagueId, season) {
+  $("#wwMeta").textContent = "Loading pickups… (the first load of a season takes a few seconds)";
+  try {
+    const qs = new URLSearchParams();
+    if (leagueId) qs.set("league_id", leagueId);
+    if (season) qs.set("season", season);
+    WW.data = await api("/api/waivers?" + qs);
+  } catch (e) { WW.data = null; $("#wwMeta").textContent = ""; $("#wwEmpty").classList.remove("hidden"); $("#wwEmptyMsg").textContent = e.message; $("#wwBody").innerHTML = ""; return; }
+  renderWaivers();
+}
+
+function wwMatch(m) {
+  const f = WW.filter;
+  if (!f) return true;
+  if (f === "started") return m.started > 0;
+  return f.split(",").includes(m.grade);
+}
+
+function renderWaivers() {
+  const d = WW.data;
+  if (!d?.ready || !d.moves) {
+    $("#wwEmpty").classList.remove("hidden"); $("#wwBody").innerHTML = ""; $("#wwMeta").textContent = "";
+    if (d?.message) $("#wwEmptyMsg").textContent = d.message;
+    if (d?.seasons) { $("#wwLeague").value = d.league_id; $("#wwSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join(""); }
+    return;
+  }
+  $("#wwEmpty").classList.add("hidden");
+  $("#wwLeague").value = d.league_id;
+  $("#wwSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join("");
+  const c = d.counts;
+  $("#wwMeta").textContent = `${d.league_name} ${d.season} · ${d.moves.length} pickups through week ${d.weeks} · ${c.great} great, ${c.good} good, ${c.ok} OK, ${c.bad} bad, ${c.unused} never started`;
+  const byId = Object.fromEntries(d.moves.map((m) => [m.id, m]));
+  const how = (m) => m.type === "waiver" ? `waiver claim${m.bid ? ` ($${m.bid})` : ""}` : "free-agent add";
+  const tip = (m) => `${m.name} (${m.position}, ${m.team || "FA"}): ${how(m)} by ${m.team_name}, week ${m.week}${m.dropped.length ? `, dropping ${m.dropped.map((x) => x.name).join(", ")}` : ""}
+On the roster ${m.held} week${m.held === 1 ? "" : "s"}${m.until ? ` (through week ${m.until})` : ""}; started ${m.started}
+${m.started ? `${fmt(m.start_pts)} pts as a starter (${fmt(m.ppg_started)}/start) vs ${fmt(m.baseline)}/start for a typical ${m.position} pickup: ${signed(m.value, 1)}` : "Never in the starting lineup"}${m.bench_pts ? `\n${fmt(m.bench_pts)} pts on the bench` : ""}${m.grade_note ? `\n${m.grade_note}` : ""}`;
+  const chip = (m) => `<button type="button" class="ww-chip g-${m.grade}${m.top ? " top" : ""}" data-open="${esc(m.player_id)}" title="${esc(tip(m))}">
+      ${m.top ? "★ " : ""}<b>${esc(m.name)}</b> <span class="ww-sub">${esc(m.position)}${m.started ? ` · ${m.started} st · ${signed(m.value)}` : " · not started"}</span></button>`;
+
+  // Board: weeks down, teams across, each cell the pickups that team made that week.
+  const cells = {};
+  d.moves.filter(wwMatch).forEach((m) => (cells[`${m.week}:${m.roster_id}`] ||= []).push(m));
+  const head = `<thead><tr><th class="md-rd">Wk</th>${d.columns.map((col) => `<th title="${esc(col.name)}">${esc(col.name)}</th>`).join("")}</tr></thead>`;
+  const body = Array.from({ length: d.weeks }, (_, i) => i + 1).map((w) => `<tr class="${w >= d.playoff_week ? "ww-playoff" : ""}"><th class="md-rd" title="${w >= d.playoff_week ? "Fantasy playoffs" : ""}">${w}</th>${d.columns.map((col) =>
+    `<td>${(cells[`${w}:${col.roster_id}`] || []).sort((a, b) => b.value - a.value).map(chip).join("")}</td>`).join("")}</tr>`).join("");
+
+  const row = (m) => `<li><span class="who">${headshot(m.player_id, m.position, m.team)}<span>
+      <button type="button" class="linkbtn" data-open="${esc(m.player_id)}"><b>${esc(m.name)}</b></button>
+      <span class="dim small">${esc(m.team_name)} · week ${m.week}</span><br>
+      <span class="small">${m.started} start${m.started === 1 ? "" : "s"}, ${fmt(m.start_pts)} pts (${fmt(m.ppg_started)}/start)</span></span></span>
+      <span class="dr-big ${m.value >= 0 ? "up" : "down"}">${signed(m.value)}</span></li>`;
+  const away = d.got_away.map((x) => `<li><span class="who">${headshot(x.player_id, x.position, x.team)}<span>
+      <button type="button" class="linkbtn" data-open="${esc(x.player_id)}"><b>${esc(x.name)}</b></button>
+      <span class="dim small">dropped by ${esc(x.team_name)}, week ${x.week}</span><br>
+      <span class="small">${fmt(x.pts_after)} pts in ${x.gp_after} games after (${fmt(x.ppg_after)}/game)</span></span></span>
+      <span class="dr-big up">${signed(x.over_repl)}</span></li>`).join("");
+  const grades = d.grades.map((t) => `<tr><td><span class="dr-grade g-${t.grade}">${t.grade}</span></td><td class="l">${esc(t.name)}</td>
+      <td>${t.moves}</td><td class="${t.value >= 0 ? "up" : "down"}"><b>${signed(t.value)}</b></td>
+      <td class="small"><span class="ww-dot g-great"></span>${t.great + t.good} <span class="ww-dot g-bad"></span>${t.bad} <span class="ww-dot g-unused"></span>${t.unused}</td>
+      <td class="l small">${t.best ? `${esc(t.best.name)} <span class="up">${signed(t.best.value)}</span>` : "–"}</td></tr>`).join("");
+
+  $("#wwBody").innerHTML = `
+    <div class="dr-panels">
+      <section class="dr-panel"><h3>Best pickups</h3><ol class="dr-list">${d.best.map((id) => row(byId[id])).join("") || `<li class="hint">None started yet.</li>`}</ol></section>
+      <section class="dr-panel"><h3>Worst pickups</h3><ol class="dr-list">${d.worst.map((id) => row(byId[id])).join("") || `<li class="hint">No bad pickups.</li>`}</ol></section>
+      <section class="dr-panel"><h3>Waiver grades</h3>
+        <table class="dr-grades"><thead><tr><th></th><th class="l">Team</th><th title="Pickups">Moves</th><th title="Total value of all pickups">Value</th>
+          <th title="Great or good · bad · never started">Hits / misses</th><th class="l">Best pickup</th></tr></thead><tbody>${grades}</tbody></table>
+        <h3 class="dr-sub">The ones that got away</h3><ol class="dr-list">${away || `<li class="hint">Nobody dropped a difference-maker.</li>`}</ol></section>
+    </div>
+    <h3 class="mt-h">Pickups by week <span class="hint">· <span class="ww-key g-great">Great</span> <span class="ww-key g-good">Good</span> <span class="ww-key g-ok">OK</span> <span class="ww-key g-bad">Bad</span> <span class="ww-key g-unused">Never started</span> · ★ = 10 best · hover for details${d.playoff_week <= d.weeks ? ` · shaded rows = fantasy playoffs (week ${d.playoff_week}+)` : ""}</span></h3>
+    <div class="table-wrap"><table class="md-board ww-board">${head}<tbody>${body}</tbody></table></div>
+    <p class="footnote"><b>Value</b> = points the player scored in the starting lineup of the team that picked him up, from that week until he left the roster, minus what a typical waiver pickup at his position scored per start in this league this season (${Object.entries(d.baseline).map(([p, v]) => `${p} ${fmt(v)}`).join(", ")}), times his starts.
+      <b>Great</b> = 30+ points better, <b>Good</b> = 10+, <b>OK</b> = within 10, <b>Bad</b> = 10+ points worse, or a big FAAB bid (10% of the budget or more) on a player who never started. Bench points don't count.
+      <b>The ones that got away</b> = dropped players by what they scored afterwards above a replacement-level starter, wherever they went. Points use your league's scoring.</p>`;
+}
+
 // ---------- mock draft: every pick made by hand ----------
 const MD = { mock: null, pos: "ALL", q: "", timer: null };
 const MD_POS = ["ALL", "QB", "RB", "WR", "TE", "K", "DEF"];
@@ -1677,6 +1758,7 @@ function bind() {
     else if (t.dataset.view === "myteam") { if (MT.data) renderMyTeam(); loadMyTeam(); }  // league settings may have changed
     else if (t.dataset.view === "mock") loadMock();
     else if (t.dataset.view === "draftreview") { if (DR.data) renderDraftReview(); else loadDraftReview(); }
+    else if (t.dataset.view === "waivers") { if (WW.data) renderWaivers(); else loadWaivers(); }
     else renderRankings();
   }));
 
@@ -1686,6 +1768,15 @@ function bind() {
   $("#drSeason").addEventListener("change", (e) => loadDraftReview(DR.data?.league_id, e.target.value));
   $("#drColor").addEventListener("change", (e) => { DR.color = e.target.value; renderDraftReview(); });
   $("#view-draftreview").addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
+  });
+
+  // Waiver wizard
+  $("#wwLoad").addEventListener("click", () => loadWaivers($("#wwLeague").value.trim()));
+  $("#wwLeague").addEventListener("keydown", (e) => { if (e.key === "Enter") loadWaivers(e.target.value.trim()); });
+  $("#wwSeason").addEventListener("change", (e) => loadWaivers(WW.data?.league_id, e.target.value));
+  $("#wwFilter").addEventListener("change", (e) => { WW.filter = e.target.value; renderWaivers(); });
+  $("#view-waivers").addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
   });
 

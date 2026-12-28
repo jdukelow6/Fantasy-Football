@@ -24,6 +24,7 @@ import prospects  # noqa: E402
 import rankings  # noqa: E402
 import sync  # noqa: E402
 import trade  # noqa: E402
+import waivers  # noqa: E402
 import teams  # noqa: E402
 import weather  # noqa: E402
 
@@ -153,6 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/myteam", self.get_myteam),
             ("/api/mockdraft", self.get_mockdraft),
             ("/api/draftreview", self.get_draftreview),
+            ("/api/waivers", self.get_waivers),
             ("/img/", self.get_image),
         ])
 
@@ -289,6 +291,12 @@ class Handler(BaseHTTPRequestHandler):
     def get_draftreview(self, path, q):
         try:
             self._json(draft_review.analyze(_str(q, "league_id"), _str(q, "season")))
+        except ValueError as e:
+            raise ApiError(str(e))
+
+    def get_waivers(self, path, q):
+        try:
+            self._json(waivers.analyze(_str(q, "league_id"), _str(q, "season")))
         except ValueError as e:
             raise ApiError(str(e))
 

@@ -92,6 +92,16 @@ def draft_picks(draft_id):
     return _get(f"{BASE_V1}/draft/{quote(str(draft_id))}/picks")
 
 
+def league_transactions(league_id, week):
+    """Waiver claims, free-agent adds, trades and drops processed in a week ("leg")."""
+    return _get(f"{BASE_V1}/league/{quote(str(league_id))}/transactions/{int(week)}") or []
+
+
+def league_matchups(league_id, week):
+    """Each team's roster, starters and points (scored with the league's settings) for a week."""
+    return _get(f"{BASE_V1}/league/{quote(str(league_id))}/matchups/{int(week)}") or []
+
+
 def league_users(league_id):
     """League members: {user_id, display_name, metadata{team_name}}."""
     return _get(f"{BASE_V1}/league/{quote(str(league_id))}/users") or []

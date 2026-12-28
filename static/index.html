@@ -280,6 +280,17 @@
   </fieldset>
   <p class="msg" id="leagueMsg"></p>
   <div id="leagueSummary" class="hint"></div>
+  <!-- Delete the league you're on: two steps, so it can't happen by accident -->
+  <fieldset class="danger hidden" id="deleteBox">
+    <legend>Delete this league</legend>
+    <p class="hint" id="deleteInfo"></p>
+    <div class="row" id="deleteStep1"><button type="button" id="deleteStart" class="danger-btn">Delete this league…</button></div>
+    <div class="row hidden" id="deleteStep2">
+      <span id="deleteAsk"></span>
+      <button type="button" id="deleteYes" class="danger-btn solid">Yes, delete it</button>
+      <button type="button" id="deleteNo">Cancel</button>
+    </div>
+  </fieldset>
 </dialog>
 
 <!-- YOUR OWN LEAGUE -->

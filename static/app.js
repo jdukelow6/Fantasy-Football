@@ -173,7 +173,7 @@ function renderLeaguePills(msg) {
   const d = LP.data;
   const typeIcon = { dynasty: "👑", keeper: "🔒", redraft: "" };
   const pills = (d?.leagues || []).map((l) => `<span class="lpill${l.active ? " on" : ""}${l.custom ? " custom" : ""}" title="${esc(l.full_name || l.name)} · ${l.teams || "?"} teams · ${esc(l.type)}${l.active ? " (active)" : " · click to switch"}">
-      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${siteLogo(l)}${esc(l.name.replace(/ \((CBS|ESPN)\)$/, ""))}${typeIcon[l.type] ? ` <span aria-hidden="true">${typeIcon[l.type]}</span>` : ""}</button><button type="button" class="lpill-x" data-disconnect="${esc(l.league_id)}" title="Delete ${esc(l.name)} from the app" aria-label="Delete ${esc(l.name)}">×</button></span>`).join("");
+      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${siteLogo(l)}${esc(l.name.replace(/ \((CBS|ESPN)\)$/, ""))}${typeIcon[l.type] ? ` <span aria-hidden="true">${typeIcon[l.type]}</span>` : ""}</button></span>`).join("");
   const add = `<button type="button" class="lpill add" id="lpAdd" aria-expanded="${!!LP.connecting}" title="Connect leagues from Sleeper, CBS or ESPN">${d?.leagues?.length ? "+" : "+ Connect your leagues"}</button>`;
   const none = d && !d.leagues.length ? `<span class="lpill-none">No ${S.appMode === "dynasty" ? "dynasty" : "redraft"} leagues</span>` : "";
   $("#leaguePills").innerHTML = none + pills + `<span class="lp-anchor">${add}${connectPanel(d)}</span>` + (msg && !LP.connecting ? `<span class="lpill-msg">${esc(msg)}</span>` : "");
@@ -187,19 +187,10 @@ function reloadKeepingTab() {
 }
 
 async function leaguePillClick(e) {
-  const go = e.target.closest("[data-league]"), x = e.target.closest("[data-disconnect]"), site = e.target.closest(".lp-site");
+  const go = e.target.closest("[data-league]"), site = e.target.closest(".lp-site");
   if (e.target.closest("#lpAdd")) { LP.connecting = LP.connecting ? null : "menu"; renderLeaguePills(); return; }
   if (e.target.closest("#lpCancel")) { LP.connecting = null; renderLeaguePills(); return; }
   if (site) { LP.connecting = site.dataset.site; renderLeaguePills(); return; }
-  if (x) {
-    const l = LP.data.leagues.find((p) => p.league_id === x.dataset.disconnect);
-    const msg = l?.custom
-      ? `Delete ${l.name}? Its teams and rosters are erased from this app for good. This can't be undone.`
-      : `Delete ${l?.name || "this league"} from the app? Your saved settings and keeper picks for it are erased${l?.site === "cbs" || l?.site === "espn" ? ", and so is its saved login" : ""}. The league itself stays on ${SITE_NAME[l?.site] || "Sleeper"}${l?.site === "sleeper" ? ", and the daily check won't bring it back; you can restore it from + > Sleeper" : "; you can connect it again with +"}.`;
-    if (!confirm(msg)) return;
-    try { await api("/api/leagues/disconnect", { league_id: x.dataset.disconnect }); } catch (err) { renderLeaguePills(err.message); return; }
-    reloadKeepingTab(); return;
-  }
   if (go) {
     const l = LP.data.leagues.find((p) => p.league_id === go.dataset.league);
     if (l?.active) return;
@@ -1263,7 +1254,33 @@ async function openLeague() {
   showLeagueSummary(cfg);
   showRosters();
   api("/api/league/custom").then((c) => showCustomInfo(cfg, c.custom)).catch(() => {});
+  showDeleteBox(cfg);
   $("#leagueDlg").showModal();
+}
+
+// ---------- deleting the league you're on (League settings, two steps) ----------
+const SITE_OF = { sleeper: "Sleeper", cbs: "CBS Sports", espn: "ESPN" };
+
+function showDeleteBox(cfg) {
+  const site = cfg.source, can = ["sleeper", "cbs", "espn", "custom"].includes(site);
+  $("#deleteBox").classList.toggle("hidden", !can);
+  $("#deleteStep1").classList.remove("hidden"); $("#deleteStep2").classList.add("hidden");
+  if (!can) return;
+  const name = cfg.name.replace(/ \((CBS|ESPN|\d{4})\)$/, "");
+  $("#deleteBox").dataset.league = site === "custom" ? "custom" : cfg.league_id;
+  $("#deleteInfo").textContent = site === "custom"
+    ? `Erases ${name}, the league you built, with all its teams and rosters. This can't be undone.`
+    : `Removes ${name} from this app: its saved settings and your keeper picks${site !== "sleeper" ? `, plus the ${SITE_OF[site]} login saved for it` : ""}. The league itself stays on ${SITE_OF[site]}.`
+      + (site === "sleeper" ? " The daily check won't add it back; you can restore it from + → Sleeper." : " You can connect it again with +.");
+  $("#deleteAsk").textContent = `Delete ${name}?`;
+}
+
+async function deleteActiveLeague() {
+  const btn = $("#deleteYes");
+  btn.disabled = true; btn.textContent = "Deleting…";
+  try { await api("/api/leagues/disconnect", { league_id: $("#deleteBox").dataset.league }); }
+  catch (err) { btn.disabled = false; btn.textContent = "Yes, delete it"; $("#leagueMsg").textContent = err.message; $("#leagueMsg").className = "msg err"; return; }
+  reloadKeepingTab();
 }
 
 function showLeagueSummary(cfg) {
@@ -2011,8 +2028,11 @@ function bind() {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
   });
 
-  // League pills
+  // League pills, and deleting a league (League settings only)
   $("#leaguePills").addEventListener("click", leaguePillClick);
+  $("#deleteStart").addEventListener("click", () => { $("#deleteStep1").classList.add("hidden"); $("#deleteStep2").classList.remove("hidden"); $("#deleteNo").focus(); });
+  $("#deleteNo").addEventListener("click", () => { $("#deleteStep2").classList.add("hidden"); $("#deleteStep1").classList.remove("hidden"); });
+  $("#deleteYes").addEventListener("click", deleteActiveLeague);
   $("#leaguePills").addEventListener("submit", leagueConnectSubmit);
 
   // Redraft / Dynasty

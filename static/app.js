@@ -2083,9 +2083,38 @@ function bind() {
   });
 }
 
+// ---------- scores ticker in the header ----------
+let tickerTimer = null;
+async function loadTicker() {
+  clearTimeout(tickerTimer);
+  let d;
+  try { d = await api("/api/scores"); } catch { tickerTimer = setTimeout(loadTicker, 5 * 60e3); return; }
+  const games = d.games || [];
+  if (!games.length) { $("#ticker").classList.add("hidden"); tickerTimer = setTimeout(loadTicker, 30 * 60e3); return; }
+  const when = (iso) => {
+    const t = new Date(iso);
+    return `${t.toLocaleDateString([], { weekday: "short" })} ${t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  };
+  const side = (s, g) => {
+    const res = g.state === "post" ? (s.winner ? "win" : "lose") : "";
+    return `<span class="tk-team ${res}" title="${esc(s.name)}${s.record ? ` (${esc(s.record)})` : ""}">${teamLogo(s.team)}<b>${esc(s.team)}</b>${g.state === "pre" ? (s.record ? `<span class="tk-score dim">${esc(s.record)}</span>` : "") : `<span class="tk-score">${esc(s.score ?? "")}</span>`}</span>`;
+  };
+  const status = (g) => g.state === "post" ? `<span class="final">${esc(g.detail || "Final")}</span>`
+    : g.state === "in" ? `<span class="live">${esc(g.detail)}</span>${g.broadcast ? `<span class="tv">${esc(g.broadcast)}</span>` : ""}`
+    : `<span>${esc(when(g.kickoff))}</span>${g.broadcast ? `<span class="tv">${esc(g.broadcast)}</span>` : ""}`;
+  const html = games.map((g) => `<div class="tk-game"><div class="tk-teams">${side(g.away, g)}${side(g.home, g)}</div><div class="tk-status">${status(g)}</div></div>`).join("");
+  $("#tickerLabel").textContent = `${d.label}`;
+  $("#tickerTrack").innerHTML = html + html;  // two copies, so the scroll loops seamlessly
+  $("#tickerTrack").style.setProperty("--ticker-dur", `${Math.max(30, games.length * 5)}s`);
+  $("#ticker").classList.remove("hidden");
+  // Refresh every minute while a game is on, otherwise every 10 minutes.
+  tickerTimer = setTimeout(loadTicker, games.some((g) => g.state === "in") ? 60e3 : 10 * 60e3);
+}
+
 async function init() {
   bind();
   renderPosSeg($("#posSeg"), S.pos);
+  loadTicker();
   try {
     await loadStatus();
     const lg = await api("/api/league");

@@ -25,6 +25,7 @@ import rankings  # noqa: E402
 import sync  # noqa: E402
 import trade  # noqa: E402
 import waivers  # noqa: E402
+import scores  # noqa: E402
 import teams  # noqa: E402
 import weather  # noqa: E402
 
@@ -155,6 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/mockdraft", self.get_mockdraft),
             ("/api/draftreview", self.get_draftreview),
             ("/api/waivers", self.get_waivers),
+            ("/api/scores", self.get_scores),
             ("/img/", self.get_image),
         ])
 
@@ -293,6 +295,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(draft_review.analyze(_str(q, "league_id"), _str(q, "season")))
         except ValueError as e:
             raise ApiError(str(e))
+
+    def get_scores(self, path, q):
+        try:
+            self._json(scores.scoreboard())
+        except Exception as e:
+            raise ApiError(f"Couldn't load scores from ESPN: {e}", 502)
 
     def get_waivers(self, path, q):
         try:

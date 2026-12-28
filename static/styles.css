@@ -153,9 +153,13 @@ dialog.wide { width: min(980px, 96vw); }
 .dr-grade.g-A { background: #1a7f45; } .dr-grade.g-B { background: #5a9e3a; } .dr-grade.g-C { background: #b8860b; }
 .dr-grade.g-D { background: #d0661d; } .dr-grade.g-F { background: #b42318; }
 .dr-board td { height: 62px; position: relative; }
-.dr-inj { position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border-radius: 3px; background: #d92d20; color: #fff;
-  font: 800 13px/14px system-ui, sans-serif; text-align: center; cursor: help; box-shadow: 0 0 0 1.5px var(--surface); }
-.dr-inj.inline { position: static; display: inline-block; vertical-align: 1px; box-shadow: none; }
+/* The + is drawn with two bars, so it sits exactly in the middle of the square in any font. */
+.dr-inj { position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border-radius: 3px; background: #d92d20;
+  font-size: 0; color: transparent; cursor: help; box-shadow: 0 0 0 1.5px var(--surface); }
+.dr-inj::before, .dr-inj::after { content: ""; position: absolute; left: 50%; top: 50%; background: #fff; border-radius: 1px; transform: translate(-50%, -50%); }
+.dr-inj::before { width: 8px; height: 2px; }
+.dr-inj::after { width: 2px; height: 8px; }
+.dr-inj.inline { position: relative; display: inline-block; vertical-align: -2px; top: auto; right: auto; box-shadow: none; }
 .dr-board td.steal { outline: 2px solid #1a7f45; outline-offset: -2px; }
 .dr-board td.bust { outline: 2px solid #b42318; outline-offset: -2px; }
 .dr-val { display: block; font-weight: 800; font-size: 11px; font-variant-numeric: tabular-nums; }

@@ -77,6 +77,7 @@ async function loadStatus() {
       + (S.status.players_synced ? ` · synced ${new Date(S.status.players_synced.synced_at).toLocaleString()}` : " · not synced yet")
     : (S.status.state_error ? "Offline: can't reach Sleeper" : "");
   $("#leagueName").textContent = S.status.league;
+  setAppMode(S.status.app_mode || "redraft");
 
   const seasons = new Set(Object.keys(S.status.seasons));
   if (st.season) { seasons.add(st.season); }
@@ -91,6 +92,28 @@ async function loadStatus() {
   const p = S.status.progress;
   if (p.running) pollSync();
   return S.status;
+}
+
+// ---------- Redraft / Dynasty: each has its own league, board, mock draft and rankings order ----------
+const defaultSort = () => ({ key: S.appMode === "dynasty" ? "dyn_rank" : "rank", asc: true });
+function setAppMode(mode) {
+  const first = !S.appMode;
+  S.appMode = mode;
+  document.body.classList.toggle("mode-dynasty", mode === "dynasty");
+  document.querySelectorAll("#modeSwitch [data-app-mode]").forEach((b) => {
+    const on = b.dataset.appMode === mode;
+    b.classList.toggle("on", on); b.setAttribute("aria-checked", on);
+  });
+  if (first && mode === "dynasty" && S.sort.key === "rank") S.sort = { key: "dyn_rank", asc: true };
+}
+
+async function switchAppMode(mode) {
+  if (mode === S.appMode) return;
+  document.body.classList.add("mode-switching");
+  try { await api("/api/mode", { mode }); }
+  catch (e) { document.body.classList.remove("mode-switching"); alert(e.message); return; }
+  sessionStorage.setItem("tab", document.querySelector(".tab.active")?.dataset.view || "rankings");
+  location.reload();  // everything (league, rosters, board, rankings, tabs) reloads for the other mode
 }
 
 async function startSync(season) {
@@ -179,13 +202,15 @@ async function loadRankings() {
 function columns() {
   const proj = S.mode === "proj";
   const single = S.from === S.to;
+  const dyn = S.appMode === "dynasty" && S.data?.meta?.app_mode === "dynasty";
   const cols = [
-    { key: "rank", label: "#" },
+    dyn ? { key: "dyn_rank", label: "#", d: 0 } : { key: "rank", label: "#" },
     { key: "pos_rank", label: "Pos" },
     { key: "tier", label: "Tier" },
     { key: "name", label: "Player", l: true },
     { key: "team", label: "Team", l: true },
   ];
+  if (dyn) cols.push({ key: "age", label: "Age", d: 0 }, { key: "dyn", label: "Dynasty", d: 1 });
   if (S.rosters) cols.push({ key: "_owner", label: "League", l: true, get: (r) => ({ mine: 0, available: 1, taken: 2 })[ownership(r.player_id)] });
   if (proj) {
     if (single) cols.push({ key: "opponent", label: "Opp", l: true });
@@ -210,7 +235,10 @@ function columns() {
 function valueOf(col, r) {
   if (col.get) return col.get(r);
   if (col.key === "name") return r.name.toLowerCase();
-  if (col.key === "pos_rank") return r.pos_rank === undefined ? null : r.pos_rank;
+  if (col.key === "pos_rank") {
+    const pr = S.data?.meta?.app_mode === "dynasty" ? r.dyn_pos_rank : r.pos_rank;
+    return pr === undefined ? null : pr;
+  }
   return r[col.key];
 }
 
@@ -275,7 +303,7 @@ function renderRankings() {
   $("#rankTable thead").innerHTML = "<tr>" + cols.map((c) =>
     `<th data-key="${c.key}" class="${c.l ? "l" : ""} ${S.sort.key === c.key ? "sorted" + (S.sort.asc ? " asc" : "") : ""}">${esc(c.label)}</th>`).join("") + "</tr>";
 
-  const tierBreaks = S.pos !== "ALL" && S.pos !== "FLEX" && ["rank", "pos_rank", "vor", "total", "proj", "ppg"].includes(S.sort.key) && !S.q;
+  const tierBreaks = S.pos !== "ALL" && S.pos !== "FLEX" && ["rank", "dyn_rank", "pos_rank", "vor", "total", "proj", "ppg"].includes(S.sort.key) && !S.q;
   // Tiers are per position, so each position's scale runs from its own Tier 1 to its own last tier.
   const maxTier = {};
   for (const r of S.data?.rows || []) if (r.tier) maxTier[r.position] = Math.max(maxTier[r.position] || 1, r.tier);
@@ -286,7 +314,10 @@ function renderRankings() {
     const cells = cols.map((c) => {
       switch (c.key) {
         case "rank": return `<td>${r.rank ?? "–"}</td>`;
-        case "pos_rank": return `<td><span class="pos ${esc(r.position)}">${esc(r.position)}${r.pos_rank ?? ""}</span></td>`;
+        case "pos_rank": {
+          const pr = S.data?.meta?.app_mode === "dynasty" ? r.dyn_pos_rank : r.pos_rank;
+          return `<td><span class="pos ${esc(r.position)}">${esc(r.position)}${pr ?? ""}</span></td>`;
+        }
         case "tier": return `<td>${r.tier ? tierBadge(r.tier, maxTier[r.position] || r.tier) : ""}</td>`;
         case "name": return `<td class="l name"><span class="who">${headshot(r.player_id, r.position, r.team)}<span>${esc(r.name)}${injBadge(r.injury_status)}</span></span></td>`;
         case "team": return `<td class="l dim">${teamTag(r.team)}</td>`;
@@ -294,6 +325,8 @@ function renderRankings() {
         case "athl": return `<td class="l">${athlBar(r.athl)}</td>`;
         case "opponent": return `<td class="l dim">${teamTag(r.opponent, "BYE")}</td>`;
         case "vor": return `<td class="${r.vor < 0 ? "pos-neg" : ""}"><b>${fmt(r.vor)}</b></td>`;
+        case "dyn_rank": return `<td>${r.dyn_rank ?? "–"}</td>`;
+        case "dyn": return `<td title="Dynasty value: points per game over replacement, adjusted for age and youth upside"><b class="dyn-val">${r.dyn === null || r.dyn === undefined ? "–" : fmt(r.dyn)}</b></td>`;
         case "sos_rank": return `<td>${r.sos_rank ? scaleBadge(r.sos_rank, S.data.meta.sos_teams, r.sos_rank,
           `Rest-of-season schedule vs ${r.position}: ${ordinal(r.sos_rank)} easiest of ${S.data.meta.sos_teams} (${r.sos_pct > 0 ? "+" : ""}${r.sos_pct}% points allowed vs average)`) : ""}</td>`;
         case "_spark": return `<td class="l">${sparkline(r.weekly || [], S.from, S.to, r.team)}</td>`;
@@ -801,7 +834,13 @@ function renumberTiers(breakAt) {
 
 function renderBoard() {
   renderPosSeg($("#boardPosSeg"), S.boardPos);
-  const computed = Object.fromEntries((S.data?.rows || []).map((r) => [r.player_id, r]));
+  let computed = Object.fromEntries((S.data?.rows || []).map((r) => [r.player_id, r]));
+  if (S.appMode === "dynasty" && S.data?.meta?.app_mode === "dynasty") {
+    // Compare with the dynasty order: overall dynasty rank, and dynasty rank within the position.
+    const seen = {};
+    computed = Object.fromEntries((S.data.rows || []).filter((r) => r.dyn_rank).sort((a, b) => a.dyn_rank - b.dyn_rank)
+      .map((r) => [r.player_id, { rank: r.dyn_rank, pos_rank: (seen[r.position] = (seen[r.position] || 0) + 1) }]));
+  }
   const posCount = {};
   const q = (S.boardQ || "").trim().toLowerCase();
   const fl = S.boardFlag || "";
@@ -1843,6 +1882,9 @@ function bind() {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
   });
 
+  // Redraft / Dynasty
+  $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-app-mode]"); if (b) switchAppMode(b.dataset.appMode); });
+
   // Standings
   $("#stSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-st]"); if (b) { ST.view = b.dataset.st; renderStandings(); } });
   $("#stSeason").addEventListener("change", (e) => { ST.older = true; loadStandings(e.target.value); });
@@ -1894,7 +1936,7 @@ function bind() {
     const b = e.target.closest("button"); if (!b) return;
     S.mode = b.dataset.mode;
     document.querySelectorAll("#modeSeg button").forEach((x) => x.classList.toggle("on", x === b));
-    S.sort = { key: "rank", asc: true };
+    S.sort = defaultSort();
     resetWeeks(); loadRankings();
   });
   $("#season").addEventListener("change", (e) => { S.season = e.target.value; resetWeeks(); loadRankings(); });
@@ -1909,7 +1951,7 @@ function bind() {
   $("#posSeg").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     S.pos = b.dataset.pos; renderPosSeg($("#posSeg"), S.pos);
-    if (S.sort.key.startsWith("s.")) S.sort = { key: "rank", asc: true };
+    if (S.sort.key.startsWith("s.")) S.sort = defaultSort();
     renderRankings();
   });
   $("#search").addEventListener("input", (e) => { S.q = e.target.value; renderRankings(); });
@@ -1917,7 +1959,7 @@ function bind() {
     const th = e.target.closest("th"); if (!th) return;
     const col = columns().find((c) => c.key === th.dataset.key);
     if (!col || col.sort === false) return;
-    const ascDefault = ["rank", "pos_rank", "tier", "name", "team", "opponent", "stdev", "sos_rank"].includes(col.key);
+    const ascDefault = ["rank", "dyn_rank", "age", "pos_rank", "tier", "name", "team", "opponent", "stdev", "sos_rank"].includes(col.key);
     S.sort = S.sort.key === col.key ? { key: col.key, asc: !S.sort.asc } : { key: col.key, asc: ascDefault };
     renderRankings();
   });
@@ -2200,5 +2242,9 @@ async function init() {
   }
   resetWeeks();
   await loadRankings();
+  // After switching Redraft/Dynasty, come back to the tab you were on.
+  const back = sessionStorage.getItem("tab");
+  sessionStorage.removeItem("tab");
+  if (back && back !== "rankings") document.querySelector(`.tab[data-view="${back}"]`)?.click();
 }
 init();

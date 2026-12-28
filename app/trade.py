@@ -139,6 +139,9 @@ def analyze(season, week, league_type=None):
         except OSError:
             pass
     ltype = league_type or cfg.get("league_type_override") or cfg.get("league_type") or "redraft"
+    # Dynasty mode values players for the long run unless you set this league's type yourself.
+    if db.get_mode() == "dynasty" and not league_type and not cfg.get("league_type_override"):
+        ltype = "dynasty"
     key = "dynasty" if ltype in ("dynasty", "keeper") else "redraft"
     vals = _values(season, week, cfg)
     slots = [s for s in cfg["roster"] if s not in ("IDP_FLEX",)]

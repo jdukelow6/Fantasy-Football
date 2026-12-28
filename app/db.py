@@ -69,6 +69,14 @@ CREATE TABLE IF NOT EXISTS keepers (
     added_at   REAL,
     PRIMARY KEY (league_id, player_id)
 );
+-- Your dynasty board (ratings and potential stay in my_rankings, shared with redraft).
+CREATE TABLE IF NOT EXISTS my_rankings_dynasty (
+    player_id  TEXT PRIMARY KEY,
+    rank       INTEGER,
+    tier       INTEGER,
+    note       TEXT,
+    flag       TEXT
+);
 -- Your notes on college prospects (ESPN draft-prospect ID).
 CREATE TABLE IF NOT EXISTS prospect_notes (
     prospect_id TEXT PRIMARY KEY,
@@ -112,13 +120,52 @@ def bump_version():
         _data_version += 1
 
 
+# ---------- Redraft / Dynasty mode ----------
+# Each mode keeps its own league, rosters, drafts, mock draft and board. Redraft uses
+# the original keys and tables (everything saved before modes existed); Dynasty adds a
+# ":dynasty" suffix. Player ratings and potential tags are shared by both boards.
+MODES = ("redraft", "dynasty")
+MODE_KEYS = {"league_config", "league_rosters", "custom_league", "league_drafts", "draft_review_league", "mock_draft"}
+_mode = None
+
+
+def get_mode():
+    global _mode
+    if _mode is None:
+        with connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key='app_mode'").fetchone()
+        _mode = json.loads(row["value"]) if row and json.loads(row["value"]) in MODES else "redraft"
+    return _mode
+
+
+def set_mode(mode):
+    global _mode
+    if mode not in MODES:
+        raise ValueError("Mode must be redraft or dynasty")
+    with connect() as conn:
+        conn.execute("INSERT INTO settings(key, value) VALUES('app_mode', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (json.dumps(mode),))
+    _mode = mode
+    return mode
+
+
+def _key(key):
+    return f"{key}:dynasty" if key in MODE_KEYS and get_mode() == "dynasty" else key
+
+
+def board_table():
+    """The board (rank, tier, note, flag) for the current mode."""
+    return "my_rankings_dynasty" if get_mode() == "dynasty" else "my_rankings"
+
+
 def get_setting(key, default=None):
     with connect() as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (_key(key),)).fetchone()
     return json.loads(row["value"]) if row else default
 
 
 def set_setting(key, value):
+    key = _key(key)
     with connect() as conn:
         conn.execute(
             "INSERT INTO settings(key, value) VALUES(?, ?) "

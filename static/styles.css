@@ -637,3 +637,18 @@ tr.st-cut td { border-bottom: 2px dashed var(--gold); }
 @media (prefers-color-scheme: dark) { .st-luck.lucky { color: #5fd49a; } .st-luck.unlucky { color: #ff8a7f; } }
 .st-table td.st-comb { background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 15px; }
 .st-table th.st-comb { color: var(--accent); }
+
+/* Redraft / Dynasty switch */
+.mode-switch { display: inline-flex; padding: 3px; border-radius: 999px; background: rgb(0 0 0 / .25); border: 1px solid rgb(255 255 255 / .2); gap: 2px; }
+.mode-switch button { border: none; background: none; color: rgb(255 255 255 / .8); font-weight: 700; padding: 5px 12px; border-radius: 999px; font-size: 13px; }
+.mode-switch button:hover { color: #fff; background: rgb(255 255 255 / .1); }
+.mode-switch button.on { background: #fff; color: var(--field-1); box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
+body.mode-dynasty .mode-switch button.on { background: linear-gradient(180deg, #ffe08a, var(--gold)); color: #3a2300; }
+body.mode-switching { cursor: progress; }
+body.mode-switching main { opacity: .4; transition: opacity .2s; }
+
+/* Dynasty mode: royal purple field instead of green */
+body.mode-dynasty { --field-1: #2b1550; --field-2: #4b2a86; }
+@media (prefers-color-scheme: dark) { body.mode-dynasty { --field-1: #1b0d33; --field-2: #331c5e; } }
+.dyn-val { color: #6b3fc0; }
+@media (prefers-color-scheme: dark) { .dyn-val { color: #b99af5; } }

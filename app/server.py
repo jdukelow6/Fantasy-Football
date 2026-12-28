@@ -183,6 +183,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch([
             ("/api/sync", self.post_sync),
+            ("/api/mode", self.post_mode),
             ("/api/league/import", self.post_league_import),
             ("/api/league/myteam", self.post_league_myteam),
             ("/api/league/rosters/refresh", self.post_rosters_refresh),
@@ -235,7 +236,15 @@ class Handler(BaseHTTPRequestHandler):
             "players_synced": db.get_sync("players"),
             "progress": sync.PROGRESS,
             "league": league.get_config()["name"],
+            "app_mode": db.get_mode(),
         })
+
+    def post_mode(self, path, q):
+        try:
+            mode = db.set_mode(self._read_json().get("mode"))
+        except ValueError as e:
+            raise ApiError(str(e))
+        self._json({"app_mode": mode, "league": league.get_config()["name"]})
 
     def post_sync(self, path, q):
         body = self._read_json()
@@ -257,11 +266,34 @@ class Handler(BaseHTTPRequestHandler):
                                               min_games=_int(q, "min_games", 1))
         self._add_sos(result, season)
         self._add_team_weeks(result, season)
+        if db.get_mode() == "dynasty":
+            self._add_dynasty(result, season)
         try:
             athletic.scores_for(result["rows"])
         except Exception as e:  # combine data unreachable: rankings still work
             result["meta"]["athl_error"] = str(e)
         self._json(result)
+
+    def _add_dynasty(self, result, season):
+        """Dynasty value for each row (points per game over replacement, adjusted for age and
+        youth upside; the same value the My Team tab uses) and its rank."""
+        state = db.get_setting("nfl_state") or {}
+        week = state.get("week") if str(state.get("season")) == str(season) else None
+        try:
+            vals = trade._values(season, week, league.get_config())
+        except Exception as e:  # rankings still work without it
+            result["meta"]["dyn_error"] = str(e)
+            return
+        for r in result["rows"]:
+            v = vals.get(r["player_id"])
+            r["dyn"] = v["dynasty"] if v else None
+        order = sorted((r for r in result["rows"] if r.get("dyn") is not None), key=lambda r: -r["dyn"])
+        by_pos = {}
+        for i, r in enumerate(order):
+            r["dyn_rank"] = i + 1
+            by_pos[r["position"]] = by_pos.get(r["position"], 0) + 1
+            r["dyn_pos_rank"] = by_pos[r["position"]]
+        result["meta"]["app_mode"] = "dynasty"
 
     def get_prospects(self, path, q):
         """Next NFL draft's college prospects plus the app's projected mock draft."""
@@ -506,13 +538,20 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"rosters": league.get_rosters()})
 
     def _default_order(self):
-        """Every ranked player for the current season (full-season totals), best first."""
+        """Every ranked player for the current season, best first: full-season totals in
+        redraft; dynasty value (age-adjusted, rookies included) in dynasty."""
         state = db.get_setting("nfl_state") or {}
         season = state.get("season")
         if not season:
             return []
-        result = rankings.season_rankings(season, 1, sync.weeks_played(state, season) or 18)
-        return [r["player_id"] for r in result["rows"] if r.get("rank")]
+        weeks = sync.weeks_played(state, season) or 18
+        result = rankings.season_rankings(season, 1, weeks)
+        ranked = [r["player_id"] for r in result["rows"] if r.get("rank")]
+        if db.get_mode() != "dynasty":
+            return ranked
+        vals = trade._values(season, state.get("week"), league.get_config())
+        keep = set(ranked) | {pid for pid, v in vals.items() if v["team"] and v["dynasty"] > 0}
+        return sorted((pid for pid in keep if pid in vals), key=lambda pid: -vals[pid]["dynasty"])
 
     def _fill_board(self, reset=False):
         """The board always holds every ranked player. An empty board (or a reset)
@@ -520,12 +559,13 @@ class Handler(BaseHTTPRequestHandler):
         15 rounds; players new since then are added at the bottom."""
         order = self._default_order()
         teams_n = int(league.get_config()["teams"])
+        table = db.board_table()
         with db.connect() as conn:
             if reset:
-                conn.execute("DELETE FROM my_rankings")
-            have = {r["player_id"]: r["tier"] for r in conn.execute("SELECT player_id, tier FROM my_rankings")}
-            start = conn.execute("SELECT COALESCE(MAX(rank), 0) FROM my_rankings").fetchone()[0]
-            last_tier = conn.execute("SELECT tier FROM my_rankings ORDER BY rank DESC LIMIT 1").fetchone()
+                conn.execute(f"DELETE FROM {table}")
+            have = {r["player_id"]: r["tier"] for r in conn.execute(f"SELECT player_id, tier FROM {table}")}
+            start = conn.execute(f"SELECT COALESCE(MAX(rank), 0) FROM {table}").fetchone()[0]
+            last_tier = conn.execute(f"SELECT tier FROM {table} ORDER BY rank DESC LIMIT 1").fetchone()
             new = [pid for pid in order if pid not in have]
             rows = []
             for i, pid in enumerate(new):
@@ -534,16 +574,24 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     tier = min(i // teams_n + 1, 16)
                 rows.append((pid, start + i + 1, tier, ""))
-            conn.executemany("INSERT INTO my_rankings(player_id, rank, tier, note) VALUES(?,?,?,?)", rows)
+            conn.executemany(f"INSERT INTO {table}(player_id, rank, tier, note) VALUES(?,?,?,?)", rows)
         return len(rows)
 
     def get_board(self, path, q):
         self._fill_board()
         with db.connect() as conn:
-            rows = conn.execute(
-                "SELECT m.player_id, m.rank, m.tier, m.note, m.ratings, m.flag, m.potential, p.full_name AS name, p.position, p.team, "
-                "p.injury_status FROM my_rankings m LEFT JOIN players p USING(player_id) ORDER BY m.rank"
-            ).fetchall()
+            if db.get_mode() == "dynasty":
+                # Order, tiers, notes and flags from the dynasty board; ratings and potential are shared.
+                rows = conn.execute(
+                    "SELECT m.player_id, m.rank, m.tier, m.note, s.ratings, m.flag, s.potential, p.full_name AS name, p.position, p.team, "
+                    "p.injury_status FROM my_rankings_dynasty m LEFT JOIN my_rankings s USING(player_id) "
+                    "LEFT JOIN players p ON p.player_id = m.player_id ORDER BY m.rank"
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT m.player_id, m.rank, m.tier, m.note, m.ratings, m.flag, m.potential, p.full_name AS name, p.position, p.team, "
+                    "p.injury_status FROM my_rankings m LEFT JOIN players p USING(player_id) ORDER BY m.rank"
+                ).fetchall()
         out = []
         for r in rows:
             d = dict(r)
@@ -559,16 +607,30 @@ class Handler(BaseHTTPRequestHandler):
         rows = self._read_json().get("rows", [])
         if not isinstance(rows, list):
             raise ApiError("'rows' must be a list")
-        with db.connect() as conn:
-            conn.execute("DELETE FROM my_rankings")
-            conn.executemany(
-                "INSERT OR REPLACE INTO my_rankings(player_id, rank, tier, note, ratings, flag, potential) VALUES(?,?,?,?,?,?,?)",
-                [(str(r["player_id"]), i + 1, int(r.get("tier") or 1), str(r.get("note") or "")[:500],
+        clean = [(str(r["player_id"]), i + 1, int(r.get("tier") or 1), str(r.get("note") or "")[:500],
                   json.dumps(_clean_ratings(r.get("ratings"))),
                   r.get("flag") if r.get("flag") in FLAGS else None,
                   r.get("potential") if r.get("potential") in POTENTIALS else None)
-                 for i, r in enumerate(rows) if r.get("player_id")],
-            )
+                 for i, r in enumerate(rows) if r.get("player_id")]
+        with db.connect() as conn:
+            if db.get_mode() == "dynasty":
+                conn.execute("DELETE FROM my_rankings_dynasty")
+                conn.executemany("INSERT OR REPLACE INTO my_rankings_dynasty(player_id, rank, tier, note, flag) VALUES(?,?,?,?,?)",
+                                 [(pid, rank, tier, note, flag) for pid, rank, tier, note, _, flag, _ in clean])
+                # Ratings and potential are shared with the redraft board: update them there
+                # (a player not on the redraft board yet goes to its bottom).
+                start = conn.execute("SELECT COALESCE(MAX(rank), 0) FROM my_rankings").fetchone()[0]
+                last_tier = (conn.execute("SELECT tier FROM my_rankings ORDER BY rank DESC LIMIT 1").fetchone() or [1])[0]
+                for n, (pid, _, _, _, ratings, _, pot) in enumerate(clean):
+                    conn.execute(
+                        "INSERT INTO my_rankings(player_id, rank, tier, note, ratings, potential) VALUES(?,?,?,?,?,?) "
+                        "ON CONFLICT(player_id) DO UPDATE SET ratings=excluded.ratings, potential=excluded.potential",
+                        (pid, start + n + 1, last_tier, "", ratings, pot))
+            else:
+                conn.execute("DELETE FROM my_rankings")
+                conn.executemany(
+                    "INSERT OR REPLACE INTO my_rankings(player_id, rank, tier, note, ratings, flag, potential) VALUES(?,?,?,?,?,?,?)",
+                    clean)
         self._json({"saved": len(rows)})
 
 

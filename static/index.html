@@ -19,6 +19,7 @@
     <button class="tab active" data-view="rankings" role="tab"><span class="tab-ico" aria-hidden="true">🏆</span>Rankings</button>
     <button class="tab" data-view="board" role="tab"><span class="tab-ico" aria-hidden="true">📋</span>My Board</button>
     <button class="tab" data-view="myteam" role="tab"><span class="tab-ico" aria-hidden="true">🛡️</span>My Team</button>
+    <button class="tab" data-view="standings" role="tab"><span class="tab-ico" aria-hidden="true">📈</span>Standings</button>
     <button class="tab" data-view="mock" role="tab"><span class="tab-ico" aria-hidden="true">🎯</span>Mock Draft</button>
     <button class="tab" data-view="draftreview" role="tab"><span class="tab-ico" aria-hidden="true">📊</span>Draft Analyzer</button>
     <button class="tab" data-view="waivers" role="tab"><span class="tab-ico" aria-hidden="true">🧙</span>Waiver Wizard</button>
@@ -171,6 +172,21 @@
     </div>
     <div class="empty hidden" id="drEmpty"><h2>Load your league's draft</h2><p id="drEmptyMsg">Enter your Sleeper league ID (the long number in the league's web address) and click Load drafts. Earlier seasons of the league come with it.</p></div>
     <div id="drBody"></div>
+  </section>
+
+  <!-- STANDINGS -->
+  <section id="view-standings" class="view hidden">
+    <div class="controls">
+      <div class="seg" id="stSeg">
+        <button data-st="normal" class="on">Standings</button>
+        <button data-st="breakdown">Breakdown</button>
+        <button data-st="median">vs Median</button>
+      </div>
+      <label>Season <select id="stSeason"></select></label>
+      <span class="meta" id="stMeta"></span>
+    </div>
+    <div class="empty hidden" id="stEmpty"><h2>No standings yet</h2><p id="stEmptyMsg"></p></div>
+    <div id="stBody"></div>
   </section>
 
   <!-- WAIVER WIZARD -->

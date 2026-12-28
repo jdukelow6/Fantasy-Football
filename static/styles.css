@@ -614,3 +614,24 @@ dialog::backdrop { background: rgb(6 30 20 / .55); backdrop-filter: blur(3px); }
   vertical-align: 1px; animation: tk-pulse 1.2s ease-in-out infinite; }
 @keyframes tk-pulse { 50% { opacity: .3; } }
 .tk-status .tv { color: rgb(255 255 255 / .55); }
+
+/* Standings */
+.st-wrap { max-height: none; }
+.st-table td { vertical-align: middle; }
+.st-table tbody tr { cursor: default; }
+.st-team { display: inline-flex; align-items: center; gap: 9px; line-height: 1.2; }
+.st-av { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--border); flex: none; }
+.st-av-blank { display: inline-grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--gold)); color: #fff; font-weight: 800; }
+.st-me { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: var(--gold); color: #2a1a00; vertical-align: 1px; }
+tr.st-mine td { background: color-mix(in srgb, var(--gold) 12%, var(--surface)); }
+tr.st-cut td { border-bottom: 2px dashed var(--gold); }
+.st-po { color: var(--accent); font-size: 9px; vertical-align: 2px; }
+.st-strip { display: inline-flex; gap: 2px; }
+.st-res { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; font-style: normal; font-size: 10px; font-weight: 800; color: #fff; background: #9aa3ad; }
+.st-res.W { background: #1a7f45; } .st-res.L { background: #b42318; } .st-res.T { background: #b8860b; }
+.st-heat { display: inline-grid; place-items: center; width: 20px; height: 18px; border-radius: 3px; font-style: normal; font-size: 10px; font-weight: 700;
+  background: hsl(var(--h) 62% 45%); color: #fff; }
+.st-luck { font-weight: 800; padding: 1px 7px; border-radius: 999px; }
+.st-luck.lucky { background: color-mix(in srgb, #1a7f45 18%, transparent); color: #1a7f45; }
+.st-luck.unlucky { background: color-mix(in srgb, #b42318 15%, transparent); color: #b42318; }
+@media (prefers-color-scheme: dark) { .st-luck.lucky { color: #5fd49a; } .st-luck.unlucky { color: #ff8a7f; } }

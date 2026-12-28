@@ -24,6 +24,8 @@ KINDS = {
     "player": (re.compile(r"^\d{1,10}$"), "https://sleepercdn.com/content/nfl/players/thumb/{id}.jpg", "jpg", "image/jpeg"),
     "team": (re.compile(r"^[A-Za-z]{2,3}$"), "https://sleepercdn.com/images/team_logos/nfl/{id}.png", "png", "image/png"),
     # College prospects (ESPN): headshot by ESPN college athlete ID, school logo by ESPN team ID.
+    # Sleeper user avatars (league members' team pictures).
+    "avatar": (re.compile(r"^[0-9a-f]{8,40}$"), "https://sleepercdn.com/avatars/thumbs/{id}", "png", "image/png"),
     "cfbp": (re.compile(r"^\d{1,10}$"), "https://a.espncdn.com/i/headshots/college-football/players/full/{id}.png", "png", "image/png"),
     "cfbt": (re.compile(r"^\d{1,6}$"), "https://a.espncdn.com/i/teamlogos/ncaa/500/{id}.png", "png", "image/png"),
 }

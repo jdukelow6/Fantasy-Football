@@ -1312,6 +1312,69 @@ Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick
       <b>Position</b> view compares his place among players at his position when drafted (RB33 = 33rd RB taken) with where he finished (RB2). Draft grades rank teams by their total value over slot, compared with the league average.</p>`;
 }
 
+// ---------- standings: normal, breakdown (all-play), extra game vs median ----------
+const ST = { data: null, view: "normal", older: false };
+
+async function loadStandings(season) {
+  $("#stMeta").textContent = "Loading standings…";
+  try { ST.data = await api("/api/standings" + (season ? `?season=${encodeURIComponent(season)}` : "")); }
+  catch (e) { ST.data = { ready: false, message: e.message }; }
+  renderStandings();
+}
+
+function renderStandings() {
+  const d = ST.data;
+  document.querySelectorAll("#stSeg button").forEach((b) => b.classList.toggle("on", b.dataset.st === ST.view));
+  if (!d?.ready || !d.normal) {
+    $("#stEmpty").classList.remove("hidden"); $("#stBody").innerHTML = ""; $("#stMeta").textContent = "";
+    $("#stEmptyMsg").textContent = d?.message || "";
+    if (d?.seasons) $("#stSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join("");
+    return;
+  }
+  $("#stEmpty").classList.add("hidden");
+  $("#stSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join("");
+  $("#stMeta").textContent = `${d.league_name} ${d.season} · regular season, ${d.weeks} week${d.weeks === 1 ? "" : "s"} played · top ${d.playoff_teams} make the playoffs`;
+
+  const rec = (w, l, t) => `${w}-${l}${t ? `-${t}` : ""}`;
+  const pct = (p) => p.toFixed(3).replace(/^0/, "");
+  const avatar = (r) => r.avatar ? `<img class="st-av" src="/img/avatar/${encodeURIComponent(r.avatar)}" alt="" loading="lazy">` : `<span class="st-av st-av-blank">${esc((r.name || "?")[0])}</span>`;
+  const team = (r) => `<td class="l"><span class="st-team">${avatar(r)}<span><b>${esc(r.name)}</b>${r.mine ? ` <span class="st-me">You</span>` : ""}<br><span class="dim small">${esc(r.owner)}</span></span></span></td>`;
+  const move = (m) => !m ? `<span class="dim">–</span>` : `<span class="${m > 0 ? "up" : "down"}">${m > 0 ? "▲" : "▼"}${Math.abs(m)}</span>`;
+  const form = (r) => r.weekly.slice(-5).map((w) => `<i class="st-res ${w.res || ""}" title="Week ${w.week}: ${fmt(w.pts)} – ${fmt(w.opp_pts)} vs ${esc(w.opp || "?")}">${w.res || "·"}</i>`).join("");
+  const heat = (r) => r.weekly.map((w) => {
+    const share = w.of ? w.beat / w.of : 0;
+    return `<i class="st-heat" style="--h:${Math.round(share * 120)}" title="Week ${w.week}: ${fmt(w.pts)} pts beat ${w.beat} of ${w.of} teams">${w.beat}</i>`;
+  }).join("");
+  const medDots = (r) => r.weekly.map((w) => `<i class="st-res ${w.mres}" title="Week ${w.week}: ${fmt(w.pts)} vs median ${fmt(w.median)}">${w.mres}</i>`).join("");
+
+  let head, rows, note;
+  if (ST.view === "breakdown") {
+    head = `<th>#</th><th class="l">Team</th><th title="Record if you played every other team every week">Breakdown</th><th>Win %</th><th title="Actual head-to-head record">Actual</th>
+      <th title="Wins your breakdown win rate predicts for the games you played">Exp. wins</th><th title="Actual wins minus expected wins: + = lucky schedule, − = unlucky">Luck</th>
+      <th title="Weeks with the league's top score">Top score</th><th title="Place compared with the normal standings">vs normal</th><th class="l" title="Teams beaten each week (green = beat most of the league)">Teams beaten each week</th>`;
+    rows = d.breakdown.map((r) => `<tr class="${r.mine ? "st-mine" : ""}${r.rank === d.playoff_teams ? " st-cut" : ""}"><td><b>${r.rank}</b></td>${team(r)}
+      <td><b>${rec(r.bw, r.bl, r.bt)}</b></td><td>${pct(r.bpct)}</td><td class="dim">${rec(r.w, r.l, r.t)}</td><td>${fmt(r.exp_w)}</td>
+      <td><span class="st-luck ${r.luck > 0.5 ? "lucky" : r.luck < -0.5 ? "unlucky" : ""}">${r.luck > 0 ? "+" : ""}${fmt(r.luck)}</span></td>
+      <td>${r.high ? `🔥 ${r.high}` : `<span class="dim">0</span>`}</td><td>${move(r.move)}</td><td class="l"><span class="st-strip">${heat(r)}</span></td></tr>`).join("");
+    note = `<b>Breakdown</b> = your record if you played all ${d.normal.length - 1} other teams every week: a win for every team you outscored, a loss for every team that outscored you. It takes schedule luck out.
+      <b>Exp. wins</b> = your breakdown win rate times the games you played. <b>Luck</b> = actual wins minus expected wins (green = you won more than your scores deserved, red = fewer).`;
+  } else if (ST.view === "median") {
+    head = `<th>#</th><th class="l">Team</th><th title="Head-to-head plus vs-median games">Record</th><th>Win %</th><th title="Head-to-head games">Head-to-head</th>
+      <th title="An extra game each week: win if you scored above the league median">vs median</th><th>PF</th><th title="Place compared with the normal standings">vs normal</th><th class="l">Each week vs the median</th>`;
+    rows = d.median.map((r) => `<tr class="${r.mine ? "st-mine" : ""}${r.rank === d.playoff_teams ? " st-cut" : ""}"><td><b>${r.rank}</b></td>${team(r)}
+      <td><b>${rec(r.cw, r.cl, r.ct)}</b></td><td>${pct(r.cpct)}</td><td class="dim">${rec(r.w, r.l, r.t)}</td><td>${rec(r.mw, r.ml, r.mt)}</td>
+      <td>${fmt(r.pf)}</td><td>${move(r.move)}</td><td class="l"><span class="st-strip">${medDots(r)}</span></td></tr>`).join("");
+    note = `<b>vs Median</b> = your head-to-head record plus an extra game each week against the league's median score: a win if you scored above the middle of the league that week, a loss if below.${d.median_on ? " Your league already plays this extra game, so Sleeper's official record includes it." : ""}`;
+  } else {
+    head = `<th>#</th><th class="l">Team</th><th>Record</th><th>Win %</th><th title="Points for">PF</th><th title="Points against">PA</th><th title="Points per game">PPG</th><th class="l" title="Last 5 games">Last 5</th>`;
+    rows = d.normal.map((r) => `<tr class="${r.mine ? "st-mine" : ""}${r.rank === d.playoff_teams ? " st-cut" : ""}"><td><b>${r.rank}</b>${r.rank <= d.playoff_teams ? ` <span class="st-po" title="Playoff spot">●</span>` : ""}</td>${team(r)}
+      <td><b>${rec(r.w, r.l, r.t)}</b></td><td>${pct(r.pct)}</td><td>${fmt(r.pf)}</td><td class="dim">${fmt(r.pa)}</td><td>${fmt(r.ppg)}</td><td class="l"><span class="st-strip">${form(r)}</span></td></tr>`).join("");
+    note = `<b>Standings</b> = head-to-head record from Sleeper's weekly matchups (ties count as half a win), then points for. The dashed line marks the playoff cut (top ${d.playoff_teams}).`;
+  }
+  $("#stBody").innerHTML = `<div class="table-wrap st-wrap"><table class="st-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="footnote">${note} Regular season only (weeks before the playoffs start week ${d.playoff_start}); weeks Sleeper hasn't finished scoring aren't counted yet.</p>`;
+}
+
 // ---------- waiver wizard: how every pickup worked out ----------
 const WW = { data: null, filter: "" };
 
@@ -1757,6 +1820,8 @@ function bind() {
     // Every tab opens on the current (most recent) season; an older season picked earlier is dropped.
     else if (t.dataset.view === "draftreview") {
       if (DR.data && !DR.older) renderDraftReview(); else { DR.older = false; loadDraftReview(DR.data?.league_id); }
+    } else if (t.dataset.view === "standings") {
+      if (ST.data && !ST.older) renderStandings(); else { ST.older = false; loadStandings(); }
     } else if (t.dataset.view === "waivers") {
       if (WW.data && !WW.older) renderWaivers(); else { WW.older = false; loadWaivers(WW.data?.league_id); }
     } else {
@@ -1775,6 +1840,10 @@ function bind() {
   $("#view-draftreview").addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
   });
+
+  // Standings
+  $("#stSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-st]"); if (b) { ST.view = b.dataset.st; renderStandings(); } });
+  $("#stSeason").addEventListener("change", (e) => { ST.older = true; loadStandings(e.target.value); });
 
   // Waiver wizard
   $("#wwLoad").addEventListener("click", () => loadWaivers($("#wwLeague").value.trim()));

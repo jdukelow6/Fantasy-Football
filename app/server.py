@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import athletic  # noqa: E402
 import db  # noqa: E402
+import draft_review  # noqa: E402
 import images  # noqa: E402
 import league  # noqa: E402
 import prospects  # noqa: E402
@@ -150,6 +151,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/prospects", self.get_prospects),
             ("/api/myteam", self.get_myteam),
             ("/api/mockdraft", self.get_mockdraft),
+            ("/api/draftreview", self.get_draftreview),
             ("/img/", self.get_image),
         ])
 
@@ -282,6 +284,12 @@ class Handler(BaseHTTPRequestHandler):
                 a = None
             players.append({**p, "athletic": a, "athl": a and a["score"], "potential": notes.get(p["id"])})
         self._json({**result, "players": players})
+
+    def get_draftreview(self, path, q):
+        try:
+            self._json(draft_review.analyze(_str(q, "league_id"), _str(q, "season")))
+        except ValueError as e:
+            raise ApiError(str(e))
 
     def get_myteam(self, path, q):
         """Your team in the connected Sleeper league, position needs and trade targets."""

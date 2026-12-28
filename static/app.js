@@ -1176,6 +1176,99 @@ function showCustomInfo(cfg, custom) {
   $("#customInfo").textContent = !custom ? "" : cfg.source === "custom" ? `“${custom.name}” is active` : `Saved: “${custom.name}”, ${custom.teams.length} teams`;
 }
 
+// ---------- draft analyzer: how each real draft pick turned out ----------
+const DR = { data: null, color: "value", loading: false };
+const signed = (v, d = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}`;
+// Green for value, red for a bust, neutral near zero. t runs -1..1.
+function drShade(t) {
+  t = Math.max(-1, Math.min(1, t || 0));
+  if (Math.abs(t) < 0.04) return "";
+  const hue = t > 0 ? 135 : 0, a = (0.12 + 0.5 * Math.abs(t)).toFixed(2);
+  return `background:hsla(${hue},62%,48%,${a})`;
+}
+
+async function loadDraftReview(leagueId, season) {
+  DR.loading = true;
+  $("#drMeta").textContent = "Loading draft…";
+  try {
+    const qs = new URLSearchParams();
+    if (leagueId) qs.set("league_id", leagueId);
+    if (season) qs.set("season", season);
+    DR.data = await api("/api/draftreview?" + qs);
+  } catch (e) { DR.data = null; $("#drMeta").textContent = ""; $("#drEmpty").classList.remove("hidden"); $("#drEmptyMsg").textContent = e.message; $("#drBody").innerHTML = ""; return; }
+  finally { DR.loading = false; }
+  renderDraftReview();
+}
+
+function renderDraftReview() {
+  const d = DR.data;
+  if (!d?.ready) {
+    $("#drEmpty").classList.remove("hidden"); $("#drBody").innerHTML = ""; $("#drMeta").textContent = "";
+    if (d?.message) $("#drEmptyMsg").textContent = d.message;
+    return;
+  }
+  $("#drLeague").value = d.league_id;
+  $("#drSeason").innerHTML = d.seasons.map((s) => option(s.season, `${s.season}${s.drafts ? "" : " (no draft)"}`, d.season)).join("");
+  if (!d.picks) {
+    $("#drEmpty").classList.remove("hidden"); $("#drEmptyMsg").textContent = d.message || "No draft to show."; $("#drBody").innerHTML = ""; $("#drMeta").textContent = "";
+    return;
+  }
+  $("#drEmpty").classList.add("hidden");
+  const D = d.draft, byNo = Object.fromEntries(d.picks.map((p) => [p.pick_no, p]));
+  const steals = new Set(d.steals), busts = new Set(d.busts);
+  $("#drMeta").textContent = `${d.league_name} ${d.season} · ${D.teams} teams · ${D.rounds} rounds · scored with this league's settings, weeks 1–${D.weeks}`;
+  const lbl = (p) => `${p.round}.${String(p.in_round).padStart(2, "0")}`;
+  const posMove = (p) => p.pos_finish ? `${p.position}${p.pos_drafted} → ${p.position}${p.pos_finish}` : `${p.position}${p.pos_drafted} → didn't play`;
+  const tip = (p) => `${p.name} (${p.position}, ${p.team || "FA"}), pick ${lbl(p)}, ${ordinal(p.pick_no)} overall by ${p.team_name}${p.keeper ? " (keeper)" : ""}
+Drafted as the ${ordinal(p.pos_drafted)} ${p.position}; finished ${p.pos_finish ? `${p.position}${p.pos_finish}, ${ordinal(p.finish)} overall` : "without a game"}
+${fmt(p.total)} pts in ${p.gp} games (${fmt(p.ppg)}/game)
+Value over replacement ${fmt(p.vor)} vs ${fmt(p.expected)} expected at this pick: ${signed(p.value, 1)}`;
+  const shade = (p) => DR.color === "pos"
+    ? drShade(p.pos_gain == null ? -0.6 : p.pos_gain / 25)
+    : drShade(p.value / Math.max(60, d.max_value * 0.6));
+
+  // Board: rounds down, draft slots across.
+  const head = `<thead><tr><th class="md-rd">Rd</th>${d.columns.map((c) => `<th title="${esc(c.name)}">${esc(c.name)}</th>`).join("")}</tr></thead>`;
+  const grid = {};
+  d.picks.forEach((p) => (grid[`${p.round}:${p.draft_slot}`] = p));
+  const body = Array.from({ length: D.rounds }, (_, r) => `<tr><th class="md-rd">${r + 1}</th>${d.columns.map((c) => {
+    const p = grid[`${r + 1}:${c.slot}`];
+    if (!p) return `<td></td>`;
+    const tag = steals.has(p.pick_no) ? `<span class="dr-flag steal" title="One of the 10 best-value picks">★</span>` : busts.has(p.pick_no) ? `<span class="dr-flag bust" title="One of the 10 biggest busts">▼</span>` : "";
+    return `<td class="dr-cell${steals.has(p.pick_no) ? " steal" : ""}${busts.has(p.pick_no) ? " bust" : ""}" style="${shade(p)}" title="${esc(tip(p))}">
+      <span class="md-lbl">${lbl(p)}${p.keeper ? " K" : ""} ${tag}</span>
+      <button type="button" class="linkbtn" data-open="${esc(p.player_id)}">${esc(p.name)}</button>
+      <span class="md-sub">${esc(posMove(p))}</span>
+      <span class="dr-val">${DR.color === "pos" ? (p.pos_gain == null ? "–" : signed(p.pos_gain) + " spots") : signed(p.value)}</span></td>`;
+  }).join("")}</tr>`).join("");
+
+  const pickRow = (p) => `<li><span class="who">${headshot(p.player_id, p.position, p.team)}<span>
+      <button type="button" class="linkbtn" data-open="${esc(p.player_id)}"><b>${esc(p.name)}</b></button>
+      <span class="dim small">${esc(p.team_name)} · pick ${lbl(p)}</span><br><span class="small">${esc(posMove(p))}</span></span></span>
+      <span class="dr-big ${p.value >= 0 ? "up" : "down"}">${signed(p.value)}</span></li>`;
+  const grades = d.grades.map((t) => `<tr><td><span class="dr-grade g-${t.grade}">${t.grade}</span></td><td class="l">${esc(t.name)}</td>
+      <td class="${t.value >= 0 ? "up" : "down"}"><b>${signed(t.value)}</b></td>
+      <td class="l small">${t.best ? `${esc(t.best.name)} <span class="up">${signed(t.best.value)}</span>` : ""}</td>
+      <td class="l small">${t.worst ? `${esc(t.worst.name)} <span class="down">${signed(t.worst.value)}</span>` : ""}</td></tr>`).join("");
+  const und = d.undrafted.map((u) => `<li><span class="who">${headshot(u.player_id, u.position, u.team)}<span>
+      <button type="button" class="linkbtn" data-open="${esc(u.player_id)}"><b>${esc(u.name)}</b></button>
+      <span class="dim small">${esc(u.team || "FA")}</span><br><span class="small">Finished ${u.position}${u.pos_finish}, ${ordinal(u.finish)} overall</span></span></span>
+      <span class="dr-big up">${fmt(u.vor)}</span></li>`).join("");
+
+  $("#drBody").innerHTML = `
+    <div class="dr-panels">
+      <section class="dr-panel"><h3>Best value picks</h3><ol class="dr-list">${d.steals.map((n) => pickRow(byNo[n])).join("")}</ol></section>
+      <section class="dr-panel"><h3>Biggest busts</h3><ol class="dr-list">${d.busts.map((n) => pickRow(byNo[n])).join("")}</ol></section>
+      <section class="dr-panel"><h3>Draft grades</h3>
+        <table class="dr-grades"><thead><tr><th></th><th class="l">Team</th><th title="Total value over draft slot, compared with the league average">vs avg</th><th class="l">Best pick</th><th class="l">Worst pick</th></tr></thead><tbody>${grades}</tbody></table>
+        <h3 class="dr-sub">Best players nobody drafted</h3><ol class="dr-list">${und}</ol></section>
+    </div>
+    <h3 class="mt-h">Draft board <span class="hint">· ★ = 10 best-value picks · ▼ = 10 biggest busts · hover a pick for details</span></h3>
+    <div class="table-wrap"><table class="md-board dr-board">${head}<tbody>${body}</tbody></table></div>
+    <p class="footnote"><b>Value over draft slot</b> = the player's season value over replacement (fantasy points above the best player who wouldn't start in this league, using this league's scoring and lineup; anything below replacement counts as 0) minus what that pick usually returns: the average of the players who finished within half a round of that spot overall. Example: a 9th-round pick who finishes 3rd overall is a big plus; a 1st-rounder who finishes 21st is a minus.
+      <b>Position</b> view compares his place among players at his position when drafted (RB33 = 33rd RB taken) with where he finished (RB2). Draft grades rank teams by their total value over slot, compared with the league average.</p>`;
+}
+
 // ---------- mock draft: every pick made by hand ----------
 const MD = { mock: null, pos: "ALL", q: "", timer: null };
 const MD_POS = ["ALL", "QB", "RB", "WR", "TE", "K", "DEF"];
@@ -1540,8 +1633,18 @@ function bind() {
     else if (t.dataset.view === "prospects") { if (P.data) renderProspects(); else loadProspects(); }
     else if (t.dataset.view === "myteam") { if (MT.data) renderMyTeam(); loadMyTeam(); }  // league settings may have changed
     else if (t.dataset.view === "mock") loadMock();
+    else if (t.dataset.view === "draftreview") { if (DR.data) renderDraftReview(); else loadDraftReview(); }
     else renderRankings();
   }));
+
+  // Draft analyzer
+  $("#drLoad").addEventListener("click", () => loadDraftReview($("#drLeague").value.trim()));
+  $("#drLeague").addEventListener("keydown", (e) => { if (e.key === "Enter") loadDraftReview(e.target.value.trim()); });
+  $("#drSeason").addEventListener("change", (e) => loadDraftReview(DR.data?.league_id, e.target.value));
+  $("#drColor").addEventListener("change", (e) => { DR.color = e.target.value; renderDraftReview(); });
+  $("#view-draftreview").addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
+  });
 
   // Mock draft
   const mdNum = (el, key) => el.addEventListener("change", () => {

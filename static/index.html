@@ -20,6 +20,7 @@
     <button class="tab" data-view="board" role="tab">My Board</button>
     <button class="tab" data-view="myteam" role="tab">My Team</button>
     <button class="tab" data-view="mock" role="tab">Mock Draft</button>
+    <button class="tab" data-view="draftreview" role="tab">Draft Analyzer</button>
     <button class="tab" data-view="prospects" role="tab">Prospects</button>
   </nav>
   <div class="actions">
@@ -151,6 +152,19 @@
     </div>
     <h3 class="mt-h">Draft board</h3>
     <div class="table-wrap"><table class="md-board" id="mdBoard"></table></div>
+  </section>
+
+  <!-- DRAFT ANALYZER -->
+  <section id="view-draftreview" class="view hidden">
+    <div class="controls">
+      <label>Sleeper league ID <input id="drLeague" inputmode="numeric" placeholder="e.g. 1048293746512345678" size="22"></label>
+      <button id="drLoad" class="primary">Load drafts</button>
+      <label>Season <select id="drSeason"></select></label>
+      <label>Color by <select id="drColor"><option value="value">Value over draft slot (points)</option><option value="pos">Position: drafted vs finished</option></select></label>
+      <span class="meta" id="drMeta"></span>
+    </div>
+    <div class="empty hidden" id="drEmpty"><h2>Load your league's draft</h2><p id="drEmptyMsg">Enter your Sleeper league ID (the long number in the league's web address) and click Load drafts. Earlier seasons of the league come with it.</p></div>
+    <div id="drBody"></div>
   </section>
 
   <!-- PROSPECTS -->

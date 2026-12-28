@@ -197,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/myboard/reset", self.post_board_reset),
             ("/api/prospects/potential", self.post_prospect_potential),
             ("/api/league/type", self.post_league_type),
+            ("/api/league/keepers", self.post_keepers),
             ("/api/league/keeper", self.post_keeper),
             ("/api/league/custom/use", self.post_custom_use),
             ("/api/league/custom", self.post_custom),
@@ -274,6 +275,11 @@ class Handler(BaseHTTPRequestHandler):
         b = self._read_json()
         out = self._league_call(league.connect_espn, b.get("league"), b.get("espn_s2"), b.get("swid"), b.get("league_type"))
         self._json({**out, **league.saved_leagues()})
+
+    def post_keepers(self, path, q):
+        b = self._read_json()
+        self._league_call(league.set_keepers, b.get("on"), b.get("max"))
+        self._json({"rosters": league.get_rosters()})
 
     def post_leagues_disconnect(self, path, q):
         out = self._league_call(league.disconnect, self._read_json().get("league_id"))

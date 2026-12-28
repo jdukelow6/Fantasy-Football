@@ -125,6 +125,12 @@
     <div class="controls">
       <label>Team <select id="mtTeam"></select></label>
       <label>League type <select id="mtType"></select></label>
+      <!-- Keepers on/off: shows the keeper button on My Board and in player profiles -->
+      <span class="keep-switch" id="mtKeepWrap">
+        <label class="keep-toggle" title="Turn on if your league lets you keep players for next season"><input type="checkbox" id="mtKeepers"> Keepers</label>
+        <label class="keep-max hidden" id="mtKeepMaxWrap" title="How many players each team may keep (0 = no limit)">up to <input type="number" id="mtKeepMax" min="0" max="30" inputmode="numeric"></label>
+        <button type="button" class="linkish hidden" id="mtKeepAuto" title="Go back to the league's own setting">Use league setting</button>
+      </span>
       <button id="mtRefresh" title="Fetch the latest rosters from Sleeper">Refresh rosters</button>
       <span class="meta" id="mtMeta"></span>
     </div>

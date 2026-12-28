@@ -184,7 +184,7 @@ def get_rosters(max_age=ROSTER_MAX_AGE):
         custom = get_custom() or {}
         data = _custom_rosters(custom)
         return {**data, "my_roster_id": cfg.get("my_roster_id"), "custom": True, "drafts": {}, "draft_seasons": [],
-                "keeper": {"enabled": ltype == "keeper", "max": custom.get("max_keepers") or 0, "players": get_keepers(cfg)}}
+                "keeper": _keeper_info(cfg, ltype == "keeper", custom.get("max_keepers") or 0)}
     if cfg.get("source") in (CBS, ESPN):
         return _site_rosters(cfg, ltype, max_age)
     if cfg.get("source") != "sleeper":
@@ -200,8 +200,7 @@ def get_rosters(max_age=ROSTER_MAX_AGE):
         drafts = get_drafts(cfg)
         data = {**data, "my_roster_id": cfg.get("my_roster_id"), "drafts": drafts.get("picks", {}),
                 "draft_seasons": drafts.get("seasons", []),
-                "keeper": {"enabled": ltype == "keeper" or drafts.get("keepers_used", False),
-                           "max": drafts.get("max_keepers") or 0, "players": get_keepers(cfg)}}
+                "keeper": _keeper_info(cfg, ltype == "keeper" or drafts.get("keepers_used", False), drafts.get("max_keepers") or 0)}
     return data
 
 
@@ -271,7 +270,8 @@ def activate_custom():
     return save_config({"source": CUSTOM, "league_id": CUSTOM, "name": custom["name"], "preset": custom["preset"],
                         "teams": len(custom["teams"]), "roster": custom["roster"],
                         "scoring": dict(PRESETS[custom["preset"]]["scoring"]),
-                        "league_type": custom["league_type"], "my_roster_id": custom["my_roster_id"]})
+                        "league_type": custom["league_type"], "my_roster_id": custom["my_roster_id"],
+                        "keepers_on": custom.get("keepers_on"), "keepers_max": custom.get("keepers_max")})
 
 
 # ---------- drafts: where each player was taken ----------
@@ -369,6 +369,29 @@ def set_keeper(player_id, on):
     return get_keepers(cfg)
 
 
+def _keeper_info(cfg, auto_on, auto_max):
+    """Keepers on or off: your Keepers switch when you've set it, otherwise the league's own setting
+    (a Keeper-type league, or a Sleeper draft that had keepers)."""
+    on = cfg.get("keepers_on")
+    mx = cfg.get("keepers_max")
+    return {"enabled": bool(auto_on) if on is None else bool(on), "auto": bool(auto_on), "set": on is not None,
+            "max": int(mx) if mx is not None else (auto_max or 0), "players": get_keepers(cfg)}
+
+
+def set_keepers(on, max_keepers=None):
+    """The Keepers switch (My Team). on: True / False, or None to follow the league's setting.
+    max_keepers: how many you may keep (0 = no limit), or None for the league's number."""
+    cfg = get_config()
+    if cfg.get("source") not in ("sleeper", CUSTOM, CBS, ESPN):
+        raise ValueError("Connect or create a league first")
+    cfg["keepers_on"] = None if on is None else bool(on)
+    cfg["keepers_max"] = None if max_keepers in (None, "") else max(0, min(30, int(max_keepers)))
+    db.set_setting("league_config", cfg)
+    if cfg.get("source") == CUSTOM and get_custom():
+        db.set_setting("custom_league", {**get_custom(), "keepers_on": cfg["keepers_on"], "keepers_max": cfg["keepers_max"]})
+    return cfg
+
+
 def set_my_team(roster_id):
     cfg = get_config()
     cfg["my_roster_id"] = int(roster_id) if roster_id not in (None, "") else None
@@ -457,8 +480,8 @@ def connect_all(username, restore=False, auto=False):
         old = data["leagues"].get(lid) or data["leagues"].get(prev)
         cfg = _cfg_from(lg, uid)
         if old:  # keep your own choices (team, type override) from the saved copy or last season's league
-            for k in ("my_roster_id", "league_type_override"):
-                if old["cfg"].get(k) is not None and (lid in data["leagues"] or k == "league_type_override"):
+            for k in ("my_roster_id", "league_type_override", "keepers_on", "keepers_max"):
+                if old["cfg"].get(k) is not None and (lid in data["leagues"] or k != "my_roster_id"):
                     cfg[k] = old["cfg"][k]
         if not cfg.get("my_roster_id"):
             try:
@@ -667,4 +690,4 @@ def _site_rosters(cfg, ltype, max_age):
                 return {"league_id": cfg["league_id"], "teams": [], "owners": {}, "error": str(e)}
             data = {**data, "error": str(e)}  # keep showing the last copy
     return {**data, "my_roster_id": cfg.get("my_roster_id"), "site": cfg["source"], "drafts": {}, "draft_seasons": [],
-            "keeper": {"enabled": ltype == "keeper", "max": cfg.get("max_keepers") or 0, "players": get_keepers(cfg)}}
+            "keeper": _keeper_info(cfg, ltype == "keeper", cfg.get("max_keepers") or 0)}

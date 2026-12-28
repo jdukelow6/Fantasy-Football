@@ -1150,10 +1150,11 @@ function renderMyTeam() {
   d.teams.forEach((t) => t.players.forEach((p) => (players[p.player_id] = { ...p, owner: t.name })));
   $("#mtTeam").innerHTML = option("", "Choose your team…", d.my_roster_id ?? "") +
     [...d.teams].sort((a, b) => a.name.localeCompare(b.name)).map((t) => option(t.roster_id, t.name, d.my_roster_id)).join("");
-  const src = L.custom ? "League setting" : "Sleeper setting";
+  const src = L.custom ? "League setting" : `${{ cbs: "CBS", espn: "ESPN" }[S.rosters?.site] || "Sleeper"} setting`;
   const sl = L.sleeper_type ? `${src} (${L.sleeper_type})` : src;
   $("#mtType").innerHTML = option("", sl, "") + ["redraft", "keeper", "dynasty"].map((t) => option(t, t[0].toUpperCase() + t.slice(1), "")).join("");
   if (L.type !== L.sleeper_type) $("#mtType").value = L.type;
+  showKeeperSwitch();
   $("#mtMeta").textContent = `${L.name} · ${n} teams · values are ${L.value_type === "dynasty" ? "dynasty (age-adjusted, multi-year)" : "rest of this season"} · rosters as of ${new Date(d.fetched_at * 1000).toLocaleString()}`;
 
   const me = byId[d.my_roster_id];
@@ -1283,6 +1284,18 @@ async function deleteActiveLeague() {
   reloadKeepingTab();
 }
 
+function showKeeperSwitch() {
+  const k = S.rosters?.keeper;
+  $("#mtKeepWrap").classList.toggle("hidden", !k);
+  if (!k) return;
+  $("#mtKeepers").checked = !!k.enabled;
+  $("#mtKeepMaxWrap").classList.toggle("hidden", !k.enabled);
+  $("#mtKeepMax").value = k.max || 0;
+  $("#mtKeepAuto").classList.toggle("hidden", !k.set);
+  $("#mtKeepers").parentElement.title = k.set
+    ? `You turned keepers ${k.enabled ? "on" : "off"}. The league's own setting is ${k.auto ? "on" : "off"}.`
+    : `Following the league's setting (${k.auto ? "keepers on" : "no keepers"}). Tick or untick to choose yourself.`;
+}
 function showLeagueSummary(cfg) {
   const sc = cfg.scoring;
   $("#leagueSummary").innerHTML = `<b>Active:</b> ${esc(cfg.name)} · ${cfg.teams} teams · starters: ${esc(cfg.roster.join(", "))}
@@ -2224,6 +2237,15 @@ function bind() {
     try { await api("/api/league/type", { type: e.target.value || null }); rosterChanged((await api("/api/league/rosters")).rosters); }
     catch (err) { $("#mtMeta").textContent = err.message; }
   });
+  // Keepers switch: on/off and how many; the board and profiles pick it up from the reloaded rosters.
+  const saveKeepers = async (on) => {
+    const max = $("#mtKeepMax").value;
+    try { rosterChanged((await api("/api/league/keepers", { on, max: on === null ? null : (max === "" ? null : +max) })).rosters); }
+    catch (err) { $("#mtMeta").textContent = err.message; }
+  };
+  $("#mtKeepers").addEventListener("change", (e) => saveKeepers(e.target.checked));
+  $("#mtKeepMax").addEventListener("change", () => saveKeepers(true));
+  $("#mtKeepAuto").addEventListener("click", () => saveKeepers(null));
   $("#mtRefresh").addEventListener("click", async () => {
     $("#mtMeta").textContent = "Refreshing rosters…";
     try { rosterChanged((await api("/api/league/rosters/refresh", {})).rosters); }

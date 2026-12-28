@@ -349,6 +349,47 @@ function athlPanel(a, pos) {
   </details>`;
 }
 
+// ---------- Fantasy Doctor: career injury profile ----------
+const DOC_CELL = {
+  P: ["played", "Played"], M: ["missed", "Missed (his team played without him)"], B: ["bye", "Bye week"],
+  R: ["rest", "Sat out week 18 (rest before the playoffs; not counted)"], X: ["pre", "Before his NFL debut"], "-": ["future", "Not played yet"],
+};
+const wkRange = (ws) => {
+  const out = []; let s = null;
+  ws.forEach((w, i) => { if (s === null) s = w; if (ws[i + 1] !== w + 1) { out.push(s === w ? `${s}` : `${s}–${w}`); s = null; } });
+  return (ws.length === 1 ? "wk " : "wks ") + out.join(", ");
+};
+function doctorPanel(doc) {
+  if (!doc) return "";
+  if (!doc.applies) return `<details class="wx fold"><summary><h3>Fantasy Doctor</h3><span class="hint">${esc(doc.reason)}</span></summary></details>`;
+  const now = doc.now || {};
+  const what = [now.body_part, now.notes].filter(Boolean).join(": ");
+  const nowPill = now.status
+    ? `<span class="doc-now hurt"><span class="dr-inj inline"></span> ${esc(now.status)}${what ? " · " + esc(what) : ""}</span>`
+    : `<span class="doc-now ok">No current injury</span>`;
+  if (doc.score == null) return `<details class="wx fold"><summary><h3>Fantasy Doctor</h3><span class="hint">No games on record</span></summary>
+    <p>${nowPill}</p><p class="hint">${esc(doc.message || "")}</p></details>`;
+  const s = doc.summary, pt = doc.parts;
+  const rows = doc.seasons.map((x) => `<tr>
+      <td class="l"><b>${x.season}</b></td><td class="l dim">${esc(x.team || "–")}</td>
+      <td>${x.gp}</td><td class="${x.missed ? "down" : "dim"}">${x.missed ? `<b>${x.missed}</b>` : "0"}</td>
+      <td class="l small">${x.full_season ? "Missed the whole season" : x.runs.length ? x.runs.map((r) => `${wkRange(r.weeks)} <span class="dim">(${r.games})</span>${r.now ? ` <span class="down">· out now</span>` : ""}`).join("<br>") : `<span class="dim">–</span>`}</td>
+      <td class="l"><span class="doc-tl">${x.timeline.map((c, i) => `<i class="${DOC_CELL[c][0]}" title="Week ${i + 1}: ${DOC_CELL[c][1]}"></i>`).join("")}</span></td></tr>`).join("");
+  return `<details class="wx fold doc-box"><summary><h3>Fantasy Doctor</h3>
+      ${athlBar(doc.score, `Injury rating ${doc.score}/100: 100 = durable, 0 = very injury-prone`)}
+      <span class="hint">${esc(doc.label)} · missed ${s.missed} of ${s.possible} games since ${s.first_season}</span></summary>
+    <div class="doc-head">${nowPill}
+      <span class="hint small">Rating ${doc.score}/100 = 100 − ${fmt(pt.missed)} for games missed (${s.weighted_missed_pct}% of his team's games, recent seasons weighted most)
+        − ${pt.absences} for ${s.recent_absences} absence${s.recent_absences === 1 ? "" : "s"} of 2+ games in the last three seasons${pt.now ? ` − ${pt.now} for being ${esc(now.status)} now` : ""}.
+        Longest absence: ${s.longest} game${s.longest === 1 ? "" : "s"}.${doc.small_sample ? " <b>Small sample:</b> fewer than 17 games on record." : ""}</span></div>
+    <table class="doc-table"><thead><tr><th class="l">Season</th><th class="l">Team</th><th title="Games played">GP</th><th title="Games his team played without him">Missed</th>
+      <th class="l">Absences</th><th class="l">Weeks 1–18</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="doc-legend">${["P", "M", "B", "R"].map((c) => `<span><i class="${DOC_CELL[c][0]}"></i>${DOC_CELL[c][1].split(" (")[0]}</span>`).join("")}</div>
+    <p class="hint small">Sleeper doesn't publish injury history, so absences come from the weekly stats on this computer (seasons ${s.first_season}–now): a game his team played without him counts as missed.
+      Most long absences are injuries, but a suspension, benching or release looks the same. Only a current injury is named.</p>
+  </details>`;
+}
+
 // ---------- potential (your call on the player's ceiling), saved with My Board ----------
 const POTENTIAL = [
   { key: "elite", label: "Elite", hint: "League-winner: a top-3 player at the position" },
@@ -399,6 +440,7 @@ async function openPlayer(pid) {
     <div class="kpis">${kpis.map(([k, v, t]) => `<div class="kpi"${t ? ` title="${esc(t)}"` : ""}><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("")}</div>
     ${potentialMenu(pid)}
     ${athlPanel(d.athletic, pos)}
+    ${doctorPanel(d.doctor)}
     ${ratingsPanel(pid)}
     <section class="wx" id="wxBox"><span class="hint">Loading game-day forecast…</span></section>
     <details class="wx fold" id="matchBox"><summary><h3>Strength of schedule &amp; next opponent</h3><span class="hint" id="matchPeek">Loading…</span></summary>

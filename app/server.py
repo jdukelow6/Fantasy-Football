@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import athletic  # noqa: E402
 import db  # noqa: E402
+import doctor  # noqa: E402
 import draft_review  # noqa: E402
 import images  # noqa: E402
 import league  # noqa: E402
@@ -378,6 +379,11 @@ class Handler(BaseHTTPRequestHandler):
             d["body"] = athletic.body(pid)
         except Exception:
             d["athletic"], d["body"] = None, None
+        try:
+            d["doctor"] = doctor.profile(pid)
+        except Exception:
+            traceback.print_exc()
+            d["doctor"] = None
         self._json(d)
 
     def get_weather(self, path, q):

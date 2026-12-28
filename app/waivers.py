@@ -1,18 +1,15 @@
 """Waiver Wizard: how every waiver claim and free-agent pickup in a Sleeper league worked out.
 
-For each pickup we follow the player on the team that added him, week by week,
-until he left that roster (dropped or traded), using Sleeper's weekly matchups:
-those list every roster, who started, and each player's points with the
-league's own scoring.
+Value = the fantasy points (league scoring) the player scored from the week he
+was picked up to the end of the season, no matter whose roster he was on or
+whether he started (trades and drops don't change it). If he's picked up again
+later, points from then on belong to the later pickup. Grades compare him with
+the season's other pickups at his position: top 10% Great, next 20% Good,
+middle 40% OK, bottom 30% (or no points) Bad.
 
-Value = points he scored in that team's starting lineup, minus what a typical
-waiver pickup at his position scored per start in that league that season
-(all started pickups at the position, averaged), times his starts. That's the
-realistic alternative. Starting a pickup who beats it is a win; starting one
-who doesn't costs points; never starting him is neutral (unless you spent big
-FAAB on him). "Got away" uses replacement level instead: points a dropped
-player scored afterwards above the best player at his position who wouldn't
-start in the league.
+Sleeper's weekly matchups are still used to show how long the team kept him and
+how often he started. "Got away" = points a dropped player scored afterwards
+above a replacement-level starter at his position.
 """
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,11 +22,11 @@ import sync
 
 CURRENT_MAX_AGE = 3600
 WEEKS = 18
-GRADES = [  # (minimum value, key, label)
-    (30, "great", "Great"),
-    (10, "good", "Good"),
-    (-10, "ok", "OK"),
-    (float("-inf"), "bad", "Bad"),
+GRADES = [  # (minimum share of same-position pickups he outscored, key, label)
+    (0.90, "great", "Great"),
+    (0.70, "good", "Good"),
+    (0.30, "ok", "OK"),
+    (0.0, "bad", "Bad"),
 ]
 
 
@@ -71,14 +68,13 @@ def _season_data(league_id, season, current):
     return data
 
 
-def _grade(value, started, bid, budget):
-    if started == 0:
-        if bid and budget and bid >= 0.1 * budget:
-            return "bad", "Bad", f"Never started, and cost ${bid} of FAAB"
-        return "unused", "Unused", "Never in the starting lineup"
+def _grade(value, pct):
+    """pct = share of this season's pickups at the same position that scored fewer points."""
+    if value <= 0:
+        return "bad", "Bad"
     for floor, key, label in GRADES:
-        if value >= floor:
-            return key, label, None
+        if pct >= floor:
+            return key, label
 
 
 def analyze(league_id=None, season=None):
@@ -165,19 +161,37 @@ def analyze(league_id=None, season=None):
                           "pts_after": round(total, 1), "gp_after": gp, "ppg_after": round(total / gp, 1) if gp else 0,
                           "over_repl": round(total - r_ppg * gp, 1)})
 
-    # The yardstick: what a started waiver pickup at that position scored per start in this league,
-    # this season. That's the realistic alternative, not a player who'd be starting anyway.
-    tot = {}
+    # Value = the player's own fantasy points from the week he was picked up to the end of the season,
+    # wherever he played (kept, benched, traded or dropped). If someone picks him up again later,
+    # the points from then on go to that later pickup instead, so nothing is counted twice.
+    next_add = {}
+    for m in sorted(moves, key=lambda m: (m["week"] or 0, int(m["id"].split(":")[0])), reverse=True):
+        m["through"] = next_add.get(m["player_id"], last_week + 1) - 1
+        next_add[m["player_id"]] = int(m["week"] or 1)
     for m in moves:
-        a = tot.setdefault(m["position"], [0.0, 0])
-        a[0] += m["start_pts"]
-        a[1] += m["started"]
-    baseline = {pos: round(pts / n, 1) for pos, (pts, n) in tot.items() if n}
+        wk = {w: v for w, v in (weekly_pts.get(m["player_id"]) or {}).items() if int(m["week"] or 1) <= w <= m["through"]}
+        m["value"] = round(sum(wk.values()), 1)
+        m["gp"] = len(wk)
+        m["ppg"] = round(m["value"] / len(wk), 1) if wk else 0
+    # Grade against the other pickups at the same position this season (a kicker vs kickers).
+    # A player picked up again the same week has no weeks of his own: the later pickup gets them.
+    # A pickup after the last scored week hasn't had a chance to score yet.
     for m in moves:
-        b = baseline.get(m["position"], float(repl.get(m["position"], 0) or 0))
-        m["baseline"] = b
-        m["value"] = round(m["start_pts"] - b * m["started"], 1)
-        m["grade"], m["grade_label"], m["grade_note"] = _grade(m["value"], m["started"], m["bid"], d["budget"])
+        m["pending"] = int(m["week"] or 1) > last_week
+        m["flipped"] = m["through"] < int(m["week"] or 1)
+    by_pos = {}
+    for m in moves:
+        if not m["flipped"]:
+            by_pos.setdefault(m["position"], []).append(m["value"])
+    for m in moves:
+        if m["flipped"]:
+            m["pct"], m["grade"] = None, "ok"
+            m["grade_label"] = "Not scored yet" if m["pending"] else "Re-added"
+            continue
+        vals = by_pos[m["position"]]
+        pct = sum(1 for v in vals if v < m["value"]) / len(vals)
+        m["pct"] = round(100 * pct)
+        m["grade"], m["grade_label"] = _grade(m["value"], pct)
 
     # Each dropped player once: the drop that let the most points get away.
     best_drop = {}
@@ -187,8 +201,9 @@ def analyze(league_id=None, season=None):
     drops = list(best_drop.values())
 
     # Highlights.
-    best = sorted([m for m in moves if m["started"]], key=lambda m: m["value"], reverse=True)[:10]
-    worst = sorted([m for m in moves if m["grade"] == "bad"], key=lambda m: m["value"])[:10]
+    best = sorted(moves, key=lambda m: m["value"], reverse=True)[:10]
+    # Worst: least points, earliest pickups first (they had the most weeks to produce).
+    worst = sorted([m for m in moves if not m["flipped"]], key=lambda m: (m["value"], m["week"] or 0))[:10]
     got_away = sorted(drops, key=lambda x: x["over_repl"], reverse=True)[:10]
     for m in best:
         m["top"] = True
@@ -196,11 +211,11 @@ def analyze(league_id=None, season=None):
     teams = {}
     for m in moves:
         t = teams.setdefault(m["roster_id"], {"roster_id": m["roster_id"], "name": m["team_name"], "moves": 0, "value": 0.0,
-                                              "great": 0, "good": 0, "ok": 0, "bad": 0, "unused": 0, "best": None})
+                                              "great": 0, "good": 0, "ok": 0, "bad": 0, "best": None})
         t["moves"] += 1
         t["value"] += m["value"]
         t[m["grade"]] += 1
-        if m["started"] and (not t["best"] or m["value"] > t["best"]["value"]):
+        if not t["best"] or m["value"] > t["best"]["value"]:
             t["best"] = {"name": m["name"], "value": m["value"]}
     grades = sorted(teams.values(), key=lambda t: t["value"], reverse=True)
     for i, t in enumerate(grades):
@@ -208,9 +223,8 @@ def analyze(league_id=None, season=None):
         n = len(grades)
         t["grade"] = "A" if i < n * 0.2 else "B" if i < n * 0.4 else "C" if i < n * 0.6 else "D" if i < n * 0.8 else "F"
 
-    return {**base, "weeks": last_week, "faab": d["faab"], "budget": d["budget"], "playoff_week": d["playoff_week"],
+    return {**base, "weeks": last_week, "board_weeks": max([last_week] + [int(m["week"] or 1) for m in moves]), "faab": d["faab"], "budget": d["budget"], "playoff_week": d["playoff_week"],
             "columns": sorted(({"roster_id": k, "name": v} for k, v in d["team_names"].items()), key=lambda c: c["name"].lower()),
             "moves": moves, "best": [m["id"] for m in best], "worst": [m["id"] for m in worst],
             "got_away": got_away, "grades": grades,
-            "counts": {g: sum(1 for m in moves if m["grade"] == g) for g in ("great", "good", "ok", "bad", "unused")},
-            "repl": repl, "baseline": baseline}
+            "counts": {g: sum(1 for m in moves if m["grade"] == g) for g in ("great", "good", "ok", "bad")}}

@@ -20,6 +20,7 @@ import doctor  # noqa: E402
 import draft_review  # noqa: E402
 import images  # noqa: E402
 import league  # noqa: E402
+import podcast  # noqa: E402
 import prospects  # noqa: E402
 import rankings  # noqa: E402
 import sync  # noqa: E402
@@ -160,6 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/scores", self.get_scores),
             ("/api/standings", self.get_standings),
             ("/api/leagues", self.get_leagues),
+            ("/api/podcast", self.get_podcast),
             ("/img/", self.get_image),
         ])
 
@@ -204,7 +206,22 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/league/custom", self.post_custom),
             ("/api/myboard", self.post_board),
             ("/api/mockdraft", self.post_mockdraft),
+            ("/api/podcast/plan", self.post_podcast_plan),
         ])
+
+    # ---------- Podcast Studio: segments and ideas built from the rankings ----------
+    def get_podcast(self, path, q):
+        week = _str(q, "week")
+        try:
+            self._json(podcast.analyze(_str(q, "season"), int(week) if week and week.isdigit() else None))
+        except ValueError as e:
+            raise ApiError(str(e))
+
+    def post_podcast_plan(self, path, q):
+        try:
+            self._json({"plan": podcast.save_plan(self._read_json().get("plan"))})
+        except ValueError as e:
+            raise ApiError(str(e))
 
     # ---------- manual mock drafts: saved whole, as the page sends them ----------
     def get_mockdraft(self, path, q):

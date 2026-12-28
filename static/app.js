@@ -1092,30 +1092,60 @@ function keeperRule(pid) {
 }
 const roundLabel = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 >= 11 && n % 100 <= 13) ? 0 : (n % 10 < 4 ? n % 10 : 0)]}`;
 
+// Positions and names for any player (the board has them all).
+let _pinfo = null, _pinfoKey = null;
+function playerInfo(pid) {
+  const key = (S.board?.length || 0) + ":" + (S.data?.rows?.length || 0);
+  if (_pinfoKey !== key) {
+    _pinfo = {};
+    for (const r of [...(S.data?.rows || []), ...(S.board || [])]) _pinfo[r.player_id] = { name: r.name, pos: r.position };
+    _pinfoKey = key;
+  }
+  return _pinfo[pid] || {};
+}
+
+// Team limits, checked against the team he's on right now: at most `max` keepers per team
+// (League settings; 2 when not set) and one keeper per position. Returns the reason he's locked, or "".
+function keeperTeamLock(pid) {
+  const k = S.rosters?.keeper, owner = S.rosters?.owners?.[pid];
+  if (!k || !owner || isKeeper(pid)) return "";
+  const limit = k.max || 2, team = owner.roster_id;
+  const tname = S.rosters.teams?.find((t) => t.roster_id === team)?.name || "His team";
+  const mates = (k.players || []).filter((x) => S.rosters.owners[x]?.roster_id === team);
+  const names = (list) => list.map((x) => playerInfo(x).name || "a player").join(" and ");
+  if (mates.length >= limit) return `${tname} already has ${mates.length} keeper${mates.length === 1 ? "" : "s"} (${names(mates)}). Turn one off to pick someone else.`;
+  const pos = playerInfo(pid).pos, same = mates.filter((x) => playerInfo(x).pos === pos);
+  if (pos && same.length) return `${tname} is already keeping a ${pos} (${names(same)}). Only one keeper per position.`;
+  return "";
+}
+
 // The K toggle, on every player. compact = the small one on My Board next to the flag and Zzz.
+// Red, crossed out: you marked him not keepable. Grey: his team's keeper slots or that position are taken.
 function keeperButton(pid, compact = false) {
   const k = S.rosters?.keeper;
   if (!k?.enabled) return "";
   const rule = keeperRule(pid), on = isKeeper(pid);
-  const cls = `keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}${rule.ok ? "" : " banned"}`;
   const common = `data-keeper="${esc(pid)}"${compact ? ` data-kv="compact"` : ""} aria-pressed="${on}"`;
+  const base = `keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}`;
   if (!rule.ok) {
-    const title = `Not keepable: you marked him that way (undo it in his profile).${on ? " Click to take him off your keepers." : ""}`;
-    return `<button type="button" class="${cls}" ${common} ${on ? "" : "disabled"} title="${esc(title)}" aria-label="${esc(title)}"><s>K</s>${compact ? "" : " Can't keep"}</button>`;
+    const title = `Not keepable: you marked him that way (undo it in his profile).${on ? " Click to take him off the keepers." : ""}`;
+    return `<button type="button" class="${base} banned" ${common} ${on ? "" : "disabled"} title="${esc(title)}" aria-label="${esc(title)}"><s>K</s>${compact ? "" : " Not keepable"}</button>`;
   }
+  const lock = keeperTeamLock(pid);
+  if (lock) return `<button type="button" class="${base} locked" ${common} disabled title="${esc(lock)}" aria-label="${esc("Can't keep: " + lock)}">K${compact ? "" : " · team full"}</button>`;
   const r = rule.round;
-  const title = on ? `Keeper in the ${roundLabel(r)} round. ${rule.why} Click to turn off.` : `Keep him: it would cost your ${roundLabel(r)}-round pick. ${rule.why}`;
+  const title = on ? `Keeper in the ${roundLabel(r)} round. ${rule.why} Click to turn off.` : `Keep him: it would cost a ${roundLabel(r)}-round pick. ${rule.why}`;
   const label = compact ? (on ? `K<small>${r}</small>` : "K") : (on ? `Keeper · ${roundLabel(r)} round` : `Keep (${roundLabel(r)} round)`);
-  return `<button type="button" class="${cls}" ${common} title="${esc(title)}" aria-label="${esc(title)}">${label}</button>`;
+  return `<button type="button" class="${base}" ${common} title="${esc(title)}" aria-label="${esc(title)}">${label}</button>`;
 }
-
 // In a profile: the keeper cost in words, and your "Not keepable" switch.
 function keeperDetail(pid) {
   if (!S.rosters?.keeper?.enabled) return "";
   const rule = keeperRule(pid);
   const block = `<button type="button" class="keep-block${rule.blocked ? " on" : ""}" data-keep-block="${esc(pid)}" aria-pressed="${rule.blocked}"
     title="${rule.blocked ? "Click to make him keepable again" : "Mark him as not keepable (for example, kept too many years in a row)"}">🚫 ${rule.blocked ? "Not keepable" : "Mark not keepable"}</button>`;
-  return `<div class="keep-rule${rule.ok ? "" : " banned"}">${rule.ok ? `Keeper cost: <b>${roundLabel(rule.round)} round</b>. ${esc(rule.why)}` : "<b>Not keepable.</b>"} ${block}</div>`;
+  const lock = rule.ok ? keeperTeamLock(pid) : "";
+  return `<div class="keep-rule${rule.ok ? "" : " banned"}">${rule.ok ? `Keeper cost: <b>${roundLabel(rule.round)} round</b>. ${esc(rule.why)}${lock ? ` <span class="keep-lock">Can't pick him now: ${esc(lock)}</span>` : ""}` : "<b>Not keepable.</b>"} ${block}</div>`;
 }
 function refreshKeeperBits(pids) {
   for (const pid of pids) {
@@ -1333,12 +1363,12 @@ function showKeeperSwitch() {
   if (!k) return;
   $("#mtKeepers").checked = !!k.enabled;
   $("#mtKeepMaxWrap").classList.toggle("hidden", !k.enabled);
-  $("#mtKeepMax").value = k.max || 0;
+  $("#mtKeepMax").value = k.max || 2;
   $("#mtKeepAuto").classList.toggle("hidden", !k.set);
   $("#keepHint").textContent = (k.set
     ? `You turned keepers ${k.enabled ? "on" : "off"} (the league's own setting is ${k.auto ? "on" : "off"}).`
     : `Following the league's setting: ${k.auto ? "keepers on" : "no keepers"}.`)
-    + " When on, a K button on My Board (next to the flag and Zzz) and in player profiles marks your keepers.";
+    + ` When on, a K button on My Board (next to the flag and Zzz) and in player profiles marks keepers: up to ${k.max || 2} per team, one per position.`;
 }
 function showLeagueSummary(cfg) {
   const sc = cfg.scoring;

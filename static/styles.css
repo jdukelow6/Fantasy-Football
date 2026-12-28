@@ -731,3 +731,15 @@ fieldset.danger legend { color: #b42318; }
 @media (prefers-color-scheme: dark) { .keeper-btn.banned { background: #2a2f36; color: #7d858f; border-color: #3a414a; } }
 .keep-block { margin-left: 8px; font-size: 12px; padding: 2px 10px; border-radius: 999px; }
 .keep-block.on { background: #6b7280; border-color: #6b7280; color: #fff; font-weight: 700; }
+
+/* Keeper states: red crossed-out = not keepable; grey = team limit or position taken */
+.keeper-btn.banned { color: #c0392b; background: #fdecea; border-color: #f1b8b2; cursor: not-allowed; }
+.keeper-btn.banned s { text-decoration-color: #c0392b; text-decoration-thickness: 2px; }
+.keeper-btn.banned.on { cursor: pointer; }
+.keeper-btn.locked { color: #b0b6bd; background: #f3f4f6; border-color: #e1e4e8; cursor: not-allowed; }
+.keep-rule.banned b { color: #c0392b; }
+.keep-lock { color: #6b7280; font-style: italic; }
+@media (prefers-color-scheme: dark) {
+  .keeper-btn.banned { background: #3b1d1a; color: #ff8a7a; border-color: #7a2c22; }
+  .keeper-btn.locked { background: #2a2f36; color: #5f6770; border-color: #3a414a; }
+}

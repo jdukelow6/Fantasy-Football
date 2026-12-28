@@ -349,15 +349,19 @@ def set_keeper(player_id, on):
             raise ValueError("You've marked him as not keepable. Undo that in his profile first.")
         rosters = get_rosters() or {}
         owner = (rosters.get("owners") or {}).get(pid)
-        # Any player can be marked (your keepers, or ones you expect other teams to keep).
-        # The league's limit counts only your own team's keepers.
+        # Any player can be marked (your keepers, or ones you expect other teams to keep), checked
+        # against the team he's on now: at most `max` keepers per team (2 when not set) and one per position.
         owners = rosters.get("owners") or {}
-        mine = cfg.get("my_roster_id")
-        limit = rosters.get("keeper", {}).get("max") or 0
-        if limit and mine and owner and owner["roster_id"] == mine:
-            current = [k for k in get_keepers(cfg) if (owners.get(k) or {}).get("roster_id") == mine]
-            if pid not in current and len(current) >= limit:
-                raise ValueError(f"Your league allows {limit} keeper{'s' if limit != 1 else ''} per team. Turn one off first.")
+        if owner and pid not in get_keepers(cfg):
+            limit = rosters.get("keeper", {}).get("max") or 2
+            mates = [k for k in get_keepers(cfg) if (owners.get(k) or {}).get("roster_id") == owner["roster_id"]]
+            if len(mates) >= limit:
+                raise ValueError(f"That team already has {len(mates)} keepers. Turn one off first.")
+            with db.connect() as conn:
+                pos = {r["player_id"]: r["position"] for r in conn.execute(
+                    f"SELECT player_id, position FROM players WHERE player_id IN ({','.join('?' * (len(mates) + 1))})", (*mates, pid))}
+            if pos.get(pid) and any(pos.get(m) == pos[pid] for m in mates):
+                raise ValueError(f"That team is already keeping a {pos[pid]}. Only one keeper per position.")
         with db.connect() as conn:
             conn.execute("INSERT OR IGNORE INTO keepers(league_id, player_id, added_at) VALUES(?, ?, ?)", (lid, pid, time.time()))
     else:

@@ -8,8 +8,7 @@ the season's other pickups at his position: top 10% Great, next 20% Good,
 middle 40% OK, bottom 30% (or no points) Bad.
 
 Sleeper's weekly matchups are still used to show how long the team kept him and
-how often he started. "Got away" = points a dropped player scored afterwards
-above a replacement-level starter at his position.
+how often he started. "Recent" = the best pickups made in the last 3 scored weeks.
 """
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -109,11 +108,11 @@ def analyze(league_id=None, season=None):
     last_week = max(int(w) for w in mus)
     if current and d.get("last_scored"):
         last_week = min(last_week, int(d["last_scored"]))
-    weekly_pts = {}  # pid -> {week: pts}, from his own stats, for "the ones that got away"
+    weekly_pts = {}  # pid -> {week: pts}, from his own stats, with the league's scoring
     for r in ranked["rows"]:
         weekly_pts[r["player_id"]] = dict((w, p) for w, p in r.get("weekly") or [])
 
-    moves, drops = [], []
+    moves = []
     for i, t in enumerate(sorted(d["transactions"], key=lambda x: (x["week"] or 0, x["created"] or 0))):
         for pid, rid in t["adds"].items():
             rid = str(rid)
@@ -148,18 +147,6 @@ def analyze(league_id=None, season=None):
                 "until": last_held, "dropped": dropped,
                 "season_finish": (info.get(pid) or {}).get("pos_rank"),
             })
-        # Players let go: what they scored afterwards (anywhere), to find the ones that got away.
-        for pid, rid in t["drops"].items():
-            after = {w: v for w, v in (weekly_pts.get(pid) or {}).items() if w >= int(t["week"] or 1)}
-            p = names.get(pid, {})
-            pos = p.get("position") or "?"
-            total = sum(after.values())
-            gp = len(after)
-            r_ppg = float(repl.get(pos, 0) or 0)
-            drops.append({"week": t["week"], "roster_id": str(rid), "team_name": d["team_names"].get(str(rid), f"Team {rid}"),
-                          "player_id": pid, "name": p.get("full_name") or pid, "position": pos, "team": p.get("team"),
-                          "pts_after": round(total, 1), "gp_after": gp, "ppg_after": round(total / gp, 1) if gp else 0,
-                          "over_repl": round(total - r_ppg * gp, 1)})
 
     # Value = the player's own fantasy points from the week he was picked up to the end of the season,
     # wherever he played (kept, benched, traded or dropped). If someone picks him up again later,
@@ -193,18 +180,14 @@ def analyze(league_id=None, season=None):
         m["pct"] = round(100 * pct)
         m["grade"], m["grade_label"] = _grade(m["value"], pct)
 
-    # Each dropped player once: the drop that let the most points get away.
-    best_drop = {}
-    for x in drops:
-        if x["player_id"] not in best_drop or x["over_repl"] > best_drop[x["player_id"]]["over_repl"]:
-            best_drop[x["player_id"]] = x
-    drops = list(best_drop.values())
-
     # Highlights.
     best = sorted(moves, key=lambda m: m["value"], reverse=True)[:10]
     # Worst: least points, earliest pickups first (they had the most weeks to produce).
     worst = sorted([m for m in moves if not m["flipped"]], key=lambda m: (m["value"], m["week"] or 0))[:10]
-    got_away = sorted(drops, key=lambda x: x["over_repl"], reverse=True)[:10]
+    # Best recent pickups: made in the last 3 scored weeks.
+    recent_from = max(1, last_week - 2)
+    recent = sorted([m for m in moves if recent_from <= int(m["week"] or 1) <= last_week and not m["flipped"]],
+                    key=lambda m: m["value"], reverse=True)[:10]
     for m in best:
         m["top"] = True
 
@@ -226,5 +209,5 @@ def analyze(league_id=None, season=None):
     return {**base, "weeks": last_week, "board_weeks": max([last_week] + [int(m["week"] or 1) for m in moves]), "faab": d["faab"], "budget": d["budget"], "playoff_week": d["playoff_week"],
             "columns": sorted(({"roster_id": k, "name": v} for k, v in d["team_names"].items()), key=lambda c: c["name"].lower()),
             "moves": moves, "best": [m["id"] for m in best], "worst": [m["id"] for m in worst],
-            "got_away": got_away, "grades": grades,
+            "recent": [m["id"] for m in recent], "recent_weeks": [recent_from, last_week], "grades": grades,
             "counts": {g: sum(1 for m in moves if m["grade"] == g) for g in ("great", "good", "ok", "bad")}}

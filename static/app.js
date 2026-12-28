@@ -1362,16 +1362,13 @@ On ${m.team_name}'s roster ${m.held} week${m.held === 1 ? "" : "s"}, started ${m
   const body = Array.from({ length: d.board_weeks || d.weeks }, (_, i) => i + 1).map((w) => `<tr class="${w >= d.playoff_week ? "ww-playoff" : ""}"><th class="md-rd" title="${w >= d.playoff_week ? "Fantasy playoffs" : ""}">${w}</th>${d.columns.map((col) =>
     `<td>${(cells[`${w}:${col.roster_id}`] || []).sort((a, b) => b.value - a.value).map(chip).join("")}</td>`).join("")}</tr>`).join("");
 
-  const row = (m) => `<li><span class="who">${headshot(m.player_id, m.position, m.team)}<span>
+  const row = (m, cls) => `<li><span class="who">${headshot(m.player_id, m.position, m.team)}<span>
       <button type="button" class="linkbtn" data-open="${esc(m.player_id)}"><b>${esc(m.name)}</b></button>
       <span class="dim small">${esc(m.team_name)} · week ${m.week}</span><br>
       <span class="small">${m.gp} game${m.gp === 1 ? "" : "s"} in ${span(m)} (${fmt(m.ppg)}/game)</span></span></span>
-      <span class="dr-big ${m.grade === "great" || m.grade === "good" ? "up" : m.grade === "bad" ? "down" : ""}">${fmt(m.value)}</span></li>`;
-  const away = d.got_away.map((x) => `<li><span class="who">${headshot(x.player_id, x.position, x.team)}<span>
-      <button type="button" class="linkbtn" data-open="${esc(x.player_id)}"><b>${esc(x.name)}</b></button>
-      <span class="dim small">dropped by ${esc(x.team_name)}, week ${x.week}</span><br>
-      <span class="small">${fmt(x.pts_after)} pts in ${x.gp_after} games after (${fmt(x.ppg_after)}/game)</span></span></span>
-      <span class="dr-big up">${signed(x.over_repl)}</span></li>`).join("");
+      <span class="dr-big ${cls ?? (m.grade === "great" || m.grade === "good" ? "up" : m.grade === "bad" ? "down" : "")}">${fmt(m.value)}</span></li>`;
+  const recent = (d.recent || []).map((id) => row(byId[id], "up")).join("");
+  const [rFrom, rTo] = d.recent_weeks || [];
   const grades = d.grades.map((t) => `<tr><td><span class="dr-grade g-${t.grade}">${t.grade}</span></td><td class="l">${esc(t.name)}</td>
       <td>${t.moves}</td><td><b>${fmt(t.value)}</b></td>
       <td class="small"><span class="ww-dot g-great"></span>${t.great + t.good} <span class="ww-dot g-bad"></span>${t.bad}</td>
@@ -1384,13 +1381,13 @@ On ${m.team_name}'s roster ${m.held} week${m.held === 1 ? "" : "s"}, started ${m
       <section class="dr-panel"><h3>Waiver grades</h3>
         <table class="dr-grades"><thead><tr><th></th><th class="l">Team</th><th title="Pickups">Moves</th><th title="Season points scored by all of the team's pickups after they were picked up">Points</th>
           <th title="Great or good · bad">Hits / misses</th><th class="l">Best pickup</th></tr></thead><tbody>${grades}</tbody></table>
-        <h3 class="dr-sub">The ones that got away</h3><ol class="dr-list">${away || `<li class="hint">Nobody dropped a difference-maker.</li>`}</ol></section>
+        <h3 class="dr-sub">Best pickups, last 3 weeks <span class="hint">(weeks ${rFrom}–${rTo})</span></h3><ol class="dr-list">${recent || `<li class="hint">No pickups in those weeks.</li>`}</ol></section>
     </div>
     <h3 class="mt-h">Pickups by week <span class="hint">· <span class="ww-key g-great">Great</span> <span class="ww-key g-good">Good</span> <span class="ww-key g-ok">OK</span> <span class="ww-key g-bad">Bad</span> · ★ = 10 best · hover for details${d.playoff_week <= d.weeks ? ` · shaded rows = fantasy playoffs (week ${d.playoff_week}+)` : ""}</span></h3>
     <div class="table-wrap"><table class="md-board ww-board">${head}<tbody>${body}</tbody></table></div>
     <p class="footnote"><b>Points</b> = the fantasy points the player scored from the week he was picked up to the end of the season (week ${d.weeks}), whether he started, sat on the bench, or was traded or dropped later. If someone picked him up again, his points from then on count for that later pickup instead.
       Grades compare him with this season's other pickups at his position: <b>Great</b> = top 10%, <b>Good</b> = next 20%, <b>OK</b> = middle 40%, <b>Bad</b> = bottom 30% or no points.
-      <b>The ones that got away</b> = dropped players by what they scored afterwards above a replacement-level starter, wherever they went. Points use your league's scoring.</p>`;
+      <b>Best pickups, last 3 weeks</b> = pickups made in weeks ${rFrom}–${rTo}, the last 3 weeks Sleeper has scored, by points so far. Points use your league's scoring.</p>`;
 }
 
 // ---------- mock draft: every pick made by hand ----------

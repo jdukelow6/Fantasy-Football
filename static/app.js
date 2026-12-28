@@ -1154,7 +1154,6 @@ function renderMyTeam() {
   const sl = L.sleeper_type ? `${src} (${L.sleeper_type})` : src;
   $("#mtType").innerHTML = option("", sl, "") + ["redraft", "keeper", "dynasty"].map((t) => option(t, t[0].toUpperCase() + t.slice(1), "")).join("");
   if (L.type !== L.sleeper_type) $("#mtType").value = L.type;
-  showKeeperSwitch();
   $("#mtMeta").textContent = `${L.name} · ${n} teams · values are ${L.value_type === "dynasty" ? "dynasty (age-adjusted, multi-year)" : "rest of this season"} · rosters as of ${new Date(d.fetched_at * 1000).toLocaleString()}`;
 
   const me = byId[d.my_roster_id];
@@ -1173,17 +1172,13 @@ function renderMyTeam() {
 
   const slotOrder = (p) => p.lineup ? L.roster.indexOf(p.lineup) : p.sleeper_slot === "IR" ? 900 : p.sleeper_slot === "taxi" ? 950 : 500 - p.value;
   const roster = [...me.players].sort((a, b) => slotOrder(a) - slotOrder(b) || b.value - a.value);
-  const keeperOn = !!S.rosters?.keeper?.enabled;
   const rosterRows = roster.map((p) => `<tr data-pid="${esc(p.player_id)}" class="${p.lineup ? "" : "bench"}">
       <td class="l"><span class="slot">${esc(p.lineup ? (SLOT_LABEL[p.lineup] || p.lineup) : p.sleeper_slot === "IR" ? "IR" : p.sleeper_slot === "taxi" ? "Taxi" : "BN")}</span></td>
       <td class="l name"><span class="who">${headshot(p.player_id, p.position, p.team)}<span>${esc(p.name)}${injBadge(p.injury_status)}</span></span></td>
       <td class="l">${posBadge(p.position)}</td><td class="l dim">${teamTag(p.team)}</td>
       <td class="l">${draftTag(p.player_id) || `<span class="dim">–</span>`}</td>
       <td>${p.age ?? "–"}</td><td>${p.gp || "–"}</td><td>${fmt(p.ppg)}</td>
-      <td title="Rest of season">${valCell(p.redraft)}</td><td title="Dynasty">${valCell(p.dynasty)}</td>
-      ${keeperOn ? `<td class="l">${keeperButton(p.player_id)}</td>` : ""}</tr>`).join("");
-  const kp = S.rosters?.keeper;
-  const keeperNote = keeperOn ? `<span class="hint">· Keepers: ${kp.players.length}${kp.max ? ` of ${kp.max}` : ""} chosen (saved on this computer, not sent to Sleeper)</span>` : "";
+      <td title="Rest of season">${valCell(p.redraft)}</td><td title="Dynasty">${valCell(p.dynasty)}</td></tr>`).join("");
 
   const order = ["QB", "RB", "WR", "TE"].sort((a, b) => me.pos[b].rank - me.pos[a].rank);
   const targetCards = order.map((pos) => {
@@ -1212,11 +1207,11 @@ function renderMyTeam() {
       <span class="hint">Lineup strength ${ordinal(me.strength_rank)} of ${n} · starters average ${me.avg_age ?? "–"} years old</span></div>
     <h3 class="mt-h">Position by position</h3>
     <div class="mt-poses">${posCards}</div>
-    <h3 class="mt-h">Roster ${keeperNote}</h3>
+    <h3 class="mt-h">Roster</h3>
     <div class="table-wrap"><table class="mt-roster"><thead><tr><th class="l">Slot</th><th class="l">Player</th><th class="l">Pos</th><th class="l">Team</th>
       <th class="l" title="Where he went in your league's draft this season">Drafted</th>
       <th>Age</th><th>GP</th><th>PPG</th><th title="Rest-of-season value">Redraft value</th><th title="Age-adjusted multi-year value">Dynasty value</th>
-      ${keeperOn ? `<th class="l">Keeper</th>` : ""}</tr></thead>
+</tr></thead>
       <tbody>${rosterRows}</tbody></table></div>
     <h3 class="mt-h">Trade targets <span class="hint">· weakest positions first · ${L.value_type === "dynasty" ? "dynasty: age and each team's plan (contending or rebuilding) count" : "redraft: only this season counts"}</span></h3>
     <div class="mt-targets">${targetCards}</div>
@@ -1256,6 +1251,7 @@ async function openLeague() {
   showRosters();
   api("/api/league/custom").then((c) => showCustomInfo(cfg, c.custom)).catch(() => {});
   showDeleteBox(cfg);
+  showKeeperSwitch();
   $("#leagueDlg").showModal();
 }
 
@@ -1286,15 +1282,16 @@ async function deleteActiveLeague() {
 
 function showKeeperSwitch() {
   const k = S.rosters?.keeper;
-  $("#mtKeepWrap").classList.toggle("hidden", !k);
+  $("#formatBox").classList.toggle("hidden", !k);
   if (!k) return;
   $("#mtKeepers").checked = !!k.enabled;
   $("#mtKeepMaxWrap").classList.toggle("hidden", !k.enabled);
   $("#mtKeepMax").value = k.max || 0;
   $("#mtKeepAuto").classList.toggle("hidden", !k.set);
-  $("#mtKeepers").parentElement.title = k.set
-    ? `You turned keepers ${k.enabled ? "on" : "off"}. The league's own setting is ${k.auto ? "on" : "off"}.`
-    : `Following the league's setting (${k.auto ? "keepers on" : "no keepers"}). Tick or untick to choose yourself.`;
+  $("#keepHint").textContent = (k.set
+    ? `You turned keepers ${k.enabled ? "on" : "off"} (the league's own setting is ${k.auto ? "on" : "off"}).`
+    : `Following the league's setting: ${k.auto ? "keepers on" : "no keepers"}.`)
+    + " When on, a K button on My Board (next to the flag and Zzz) and in player profiles marks your keepers.";
 }
 function showLeagueSummary(cfg) {
   const sc = cfg.scoring;
@@ -2240,8 +2237,8 @@ function bind() {
   // Keepers switch: on/off and how many; the board and profiles pick it up from the reloaded rosters.
   const saveKeepers = async (on) => {
     const max = $("#mtKeepMax").value;
-    try { rosterChanged((await api("/api/league/keepers", { on, max: on === null ? null : (max === "" ? null : +max) })).rosters); }
-    catch (err) { $("#mtMeta").textContent = err.message; }
+    try { rosterChanged((await api("/api/league/keepers", { on, max: on === null ? null : (max === "" ? null : +max) })).rosters); showKeeperSwitch(); }
+    catch (err) { $("#leagueMsg").textContent = err.message; $("#leagueMsg").className = "msg err"; }
   };
   $("#mtKeepers").addEventListener("change", (e) => saveKeepers(e.target.checked));
   $("#mtKeepMax").addEventListener("change", () => saveKeepers(true));

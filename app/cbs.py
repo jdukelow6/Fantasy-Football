@@ -217,3 +217,19 @@ def rosters(token, league):
                       "owner": owners_body.get(str(t.get("id")), ""), "wins": w, "losses": l, "ties": tie, "players": n})
     teams.sort(key=lambda t: (-t["wins"], t["losses"], t["name"].lower()))
     return {"teams": teams, "owners": owners, "unmatched": unmatched[:50], "fetched_at": int(time.time())}
+
+
+def draft(token, league, season):
+    """This season's draft: {pid: [{season, round, pick_no, in_round, roster_id, keeper}]}.
+    CBS only serves the current season's draft."""
+    body = get("league/draft/results", token, league)
+    picks, match = {}, _Matcher()
+    for i, p in enumerate((body.get("draft_results") or {}).get("picks") or []):
+        pid = match.find(p.get("player") or {})
+        if not pid:
+            continue
+        picks.setdefault(pid, []).append({
+            "season": str(season), "round": _num(p.get("round")) or None, "pick_no": _num(p.get("overall_pick")) or i + 1,
+            "in_round": _num(p.get("round_pick")) or None, "roster_id": _rid((p.get("team") or {}).get("id"), None),
+            "keeper": str(p.get("is_keeper")) in ("1", "true", "True"), "amount": None})
+    return picks

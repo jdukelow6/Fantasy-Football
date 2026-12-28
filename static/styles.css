@@ -717,3 +717,15 @@ fieldset.danger legend { color: #b42318; }
 .keep-toggle input { accent-color: #b8860b; width: 16px; height: 16px; }
 .keep-max input { width: 52px; }
 .linkish { border: none; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: 12px; cursor: pointer; }
+
+/* Keeper rules: round on the K, crossed-out grey K when he can't be kept */
+.keeper-btn.compact { width: auto; min-width: 28px; padding: 0 6px; }
+.keeper-btn small { font-size: 10px; margin-left: 1px; vertical-align: 0; }
+.keeper-btn.banned { color: #9aa1a9; background: #f1f3f5; border-color: #d0d7de; cursor: not-allowed; }
+.keeper-btn.banned s { text-decoration-thickness: 2px; text-decoration-color: #8a929b; }
+.keeper-btn.banned.on { cursor: pointer; border-color: #b8860b; }
+.keep-rule { margin: 6px 0 2px; font-size: 13px; color: var(--muted, #5b6470); }
+.keep-rule b { color: #8a6400; }
+.keep-rule.banned b { color: #6b7280; }
+.keep-prior { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-weight: 600; color: var(--text, #1b1f24); cursor: pointer; }
+@media (prefers-color-scheme: dark) { .keeper-btn.banned { background: #2a2f36; color: #7d858f; border-color: #3a414a; } }

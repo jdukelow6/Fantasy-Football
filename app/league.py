@@ -283,6 +283,8 @@ def refresh_drafts(cfg=None):
     """Every completed draft in this league and its earlier seasons, by player:
     {pid: [{season, round, pick, pick_no, roster_id, keeper}, ...newest first]}."""
     cfg = cfg or get_config()
+    if cfg.get("source") in (CBS, ESPN):
+        return _site_drafts(cfg)
     if cfg.get("source") != "sleeper":
         return {}
     lid, picks, seasons, keepers_used, max_keepers = cfg.get("league_id"), {}, [], False, None
@@ -318,13 +320,13 @@ def refresh_drafts(cfg=None):
 
 def get_drafts(cfg=None, max_age=DRAFTS_MAX_AGE):
     cfg = cfg or get_config()
-    if cfg.get("source") != "sleeper":
+    if cfg.get("source") not in ("sleeper", CBS, ESPN):
         return {}
     data = db.get_setting("league_drafts")
     if not data or data.get("league_id") != cfg.get("league_id") or time.time() - data.get("fetched_at", 0) > max_age:
         try:
             data = refresh_drafts(cfg)
-        except OSError:
+        except (OSError, ValueError):
             pass
     return data or {}
 
@@ -345,22 +347,15 @@ def set_keeper(player_id, on):
     if on:
         rosters = get_rosters() or {}
         owner = (rosters.get("owners") or {}).get(pid)
-        # In a league you built yourself, keeping an unrostered player puts him on your team.
-        add_to_mine = cfg.get("source") == CUSTOM and not owner
-        if add_to_mine and not cfg.get("my_roster_id"):
-            raise ValueError("Pick your team first (League > Edit my league, the ◉ button)")
-        if not add_to_mine and (not owner or owner["roster_id"] != cfg.get("my_roster_id")):
-            raise ValueError("You can only keep players on your own team")
+        # Any player can be marked (your keepers, or ones you expect other teams to keep).
+        # The league's limit counts only your own team's keepers.
+        owners = rosters.get("owners") or {}
+        mine = cfg.get("my_roster_id")
         limit = rosters.get("keeper", {}).get("max") or 0
-        current = get_keepers(cfg)
-        if limit and pid not in current and len(current) >= limit:
-            raise ValueError(f"Your league allows {limit} keeper{'s' if limit != 1 else ''}. Turn one off first.")
-        if add_to_mine:
-            custom = get_custom()
-            for t in custom["teams"]:
-                if t["roster_id"] == cfg["my_roster_id"] and pid not in t["players"]:
-                    t["players"].append(pid)
-            db.set_setting("custom_league", custom)
+        if limit and mine and owner and owner["roster_id"] == mine:
+            current = [k for k in get_keepers(cfg) if (owners.get(k) or {}).get("roster_id") == mine]
+            if pid not in current and len(current) >= limit:
+                raise ValueError(f"Your league allows {limit} keeper{'s' if limit != 1 else ''} per team. Turn one off first.")
         with db.connect() as conn:
             conn.execute("INSERT OR IGNORE INTO keepers(league_id, player_id, added_at) VALUES(?, ?, ?)", (lid, pid, time.time()))
     else:
@@ -369,13 +364,65 @@ def set_keeper(player_id, on):
     return get_keepers(cfg)
 
 
+# Keeper rules (shown on the K buttons): a player may not be kept 3 straight years; the first
+# year he's kept, it costs the round he was drafted in (undrafted, e.g. a waiver pickup: round 8);
+# the second straight year, round 1.
+KEEPER_RULES = {"max_years": 2, "undrafted_round": 8, "second_year_round": 1}
+HISTORY = "keeper_history"  # {league_id: {season: [player ids kept that season]}}, saved as seasons go by
+PRIOR = "keeper_prior"      # {league_id: {season: [player ids]}}: keepers you've told the app about
+
+
+def _site_drafts(cfg):
+    """A CBS or ESPN league's draft (current season only), cached like Sleeper's. Each season's
+    keepers are also saved locally, so next year the app still knows who was kept this year."""
+    season = int((db.get_setting("nfl_state") or {}).get("season") or time.strftime("%Y"))
+    if cfg["source"] == CBS:
+        token = cbs.token_for(cfg.get("cbs_league"))
+        if not token:
+            raise ValueError("No CBS token saved")
+        picks = cbs.draft(token, cfg["cbs_league"], season)
+    else:
+        picks = espn.draft(cfg["espn_league"], espn.cookies_for(cfg["espn_league"]), season)
+    kept = sorted(pid for pid, lst in picks.items() if any(p["keeper"] for p in lst))
+    hist = db.get_setting(HISTORY) or {}
+    hist.setdefault(cfg["league_id"], {})[str(season)] = kept
+    db.set_setting(HISTORY, hist)
+    data = {"league_id": cfg["league_id"], "fetched_at": int(time.time()), "picks": picks,
+            "seasons": [str(season)] if picks else [], "keepers_used": bool(kept), "max_keepers": cfg.get("max_keepers") or 0}
+    db.set_setting("league_drafts", data)
+    return data
+
+
+def keeper_prior(cfg):
+    """Earlier seasons' keepers the drafts can't show: saved history plus the ones you've marked."""
+    lid = str(cfg.get("league_id"))
+    out = {}
+    for src in ((db.get_setting(HISTORY) or {}).get(lid) or {}, (db.get_setting(PRIOR) or {}).get(lid) or {}):
+        for season, pids in src.items():
+            out.setdefault(season, set()).update(pids)
+    return {s: sorted(p) for s, p in out.items()}
+
+
+def set_keeper_prior(player_id, season, on):
+    """Mark that a player was (or wasn't) kept in an earlier season."""
+    cfg = get_config()
+    lid, pid, season = str(cfg.get("league_id")), str(player_id), str(int(season))
+    prior = db.get_setting(PRIOR) or {}
+    s = set(prior.setdefault(lid, {}).get(season) or [])
+    (s.add if on else s.discard)(pid)
+    prior[lid][season] = sorted(s)
+    db.set_setting(PRIOR, prior)
+    return keeper_prior(cfg)
+
+
 def _keeper_info(cfg, auto_on, auto_max):
     """Keepers on or off: your Keepers switch when you've set it, otherwise the league's own setting
     (a Keeper-type league, or a Sleeper draft that had keepers)."""
     on = cfg.get("keepers_on")
     mx = cfg.get("keepers_max")
     return {"enabled": bool(auto_on) if on is None else bool(on), "auto": bool(auto_on), "set": on is not None,
-            "max": int(mx) if mx is not None else (auto_max or 0), "players": get_keepers(cfg)}
+            "max": int(mx) if mx is not None else (auto_max or 0), "players": get_keepers(cfg),
+            "prior": keeper_prior(cfg), "rules": KEEPER_RULES}
 
 
 def set_keepers(on, max_keepers=None):
@@ -689,5 +736,7 @@ def _site_rosters(cfg, ltype, max_age):
             if not data or data.get("league_id") != cfg["league_id"]:
                 return {"league_id": cfg["league_id"], "teams": [], "owners": {}, "error": str(e)}
             data = {**data, "error": str(e)}  # keep showing the last copy
-    return {**data, "my_roster_id": cfg.get("my_roster_id"), "site": cfg["source"], "drafts": {}, "draft_seasons": [],
-            "keeper": _keeper_info(cfg, ltype == "keeper", cfg.get("max_keepers") or 0)}
+    drafts = get_drafts(cfg)
+    return {**data, "my_roster_id": cfg.get("my_roster_id"), "site": cfg["source"], "drafts": drafts.get("picks", {}),
+            "draft_seasons": drafts.get("seasons", []),
+            "keeper": _keeper_info(cfg, ltype == "keeper" or drafts.get("keepers_used", False), cfg.get("max_keepers") or 0)}

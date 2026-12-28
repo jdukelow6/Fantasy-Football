@@ -590,6 +590,7 @@ async function openPlayer(pid) {
     <div class="pl-head">${headshot(pid, pos, p.team, "big")}<h2>${esc(p.full_name || pid)}</h2>${posBadge(pos)}
       <span class="dim">${teamTag(p.team)}${p.age ? " · age " + p.age : ""}${d.body?.height ? " · " + feetIn(d.body.height) : ""}${d.body?.weight ? " · " + Math.round(d.body.weight) + " lb" : ""}${p.years_exp != null ? " · " + p.years_exp + " yrs exp" : ""}</span>
       ${injBadge(p.injury_status)} ${ownerBadge(pid)} ${keeperButton(pid)}</div>
+    <div data-keep-detail="${esc(pid)}">${keeperDetail(pid)}</div>
     <div class="kpis">${kpis.map(([k, v, t]) => `<div class="kpi"${t ? ` title="${esc(t)}"` : ""}><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("")}</div>
     ${potentialMenu(pid)}
     ${athlPanel(d.athletic, pos)}
@@ -1071,28 +1072,78 @@ function draftTag(pid) {
 }
 const isKeeper = (pid) => !!S.rosters?.keeper?.players?.includes(pid);
 const keeperMark = (pid) => isKeeper(pid) ? ` <span class="keeper-mark" title="You've marked him as a keeper">Keeper</span>` : "";
-// On/off button, only for your own players in a keeper league.
-// compact = the small "K" toggle used on My Board next to the flag and Zzz.
+// ---------- keeper rules ----------
+// 1) no 3rd straight year; 2) first year kept: the round he was drafted in (undrafted: round 8);
+// 3) second straight year: round 1. "This season" is the league's latest draft.
+function keeperSeason() {
+  return String(S.rosters?.draft_seasons?.[0] || $("#syncSeason")?.value || new Date().getFullYear());
+}
+function keeperRule(pid) {
+  const k = S.rosters?.keeper || {}, rules = k.rules || { undrafted_round: 8, second_year_round: 1 };
+  const s0 = keeperSeason(), s1 = String(+s0 - 1);
+  const picks = S.rosters?.drafts?.[pid] || [];
+  const cur = picks.find((p) => String(p.season) === s0), prev = picks.find((p) => String(p.season) === s1);
+  const keptNow = !!cur?.keeper || (k.prior?.[s0] || []).includes(pid);
+  const keptPrev = !!prev?.keeper || (k.prior?.[s1] || []).includes(pid);
+  // Whether the app can see last season's keepers on its own (a Sleeper draft it has); if not, you can say.
+  const prevKnown = (S.rosters?.draft_seasons || []).map(String).includes(s1);
+  const base = { s0, s1, keptNow, keptPrev, prevKnown, markedPrev: (k.prior?.[s1] || []).includes(pid) };
+  if (keptNow && keptPrev) return { ...base, ok: false, why: `Kept in ${s1} and ${s0}. A player can't be kept 3 straight years.` };
+  if (keptNow) return { ...base, ok: true, round: rules.second_year_round, why: `Kept in ${s0}, so a 2nd straight year costs a round-${rules.second_year_round} pick.` };
+  if (cur?.round) return { ...base, ok: true, round: cur.round, why: `First year as a keeper: the round he was drafted in ${s0}.` };
+  return { ...base, ok: true, round: rules.undrafted_round, why: `Not drafted in ${s0} (a waiver or free-agent pickup): round ${rules.undrafted_round}.` };
+}
+const roundLabel = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 >= 11 && n % 100 <= 13) ? 0 : (n % 10 < 4 ? n % 10 : 0)]}`;
+
+// The K toggle, on every player. compact = the small one on My Board next to the flag and Zzz.
 function keeperButton(pid, compact = false) {
   const k = S.rosters?.keeper;
   if (!k?.enabled) return "";
-  const own = ownership(pid);
-  // Your own league: an unrostered player can be kept too (he's added to your team).
-  const canAdd = S.rosters.custom && own === "available";
-  if (own !== "mine" && !canAdd) return compact ? `<span class="keeper-btn compact blank" aria-hidden="true"></span>` : "";
-  const on = isKeeper(pid);
-  const title = `${on ? "Keeper: on. Click to turn off" : canAdd ? "Keeper: off. Click to keep him (adds him to your team)" : "Keeper: off. Click to keep him"}${k.max ? ` (${k.players.length} of ${k.max} used)` : ""}`;
-  return `<button type="button" class="keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}" data-keeper="${esc(pid)}"${compact ? ` data-kv="compact"` : ""} aria-pressed="${on}"
-    title="${title}" aria-label="${title}">${compact ? "K" : `Keeper: ${on ? "On" : "Off"}`}</button>`;
+  const rule = keeperRule(pid), on = isKeeper(pid);
+  const cls = `keeper-btn${compact ? " compact" : ""}${on ? " on" : ""}${rule.ok ? "" : " banned"}`;
+  const common = `data-keeper="${esc(pid)}"${compact ? ` data-kv="compact"` : ""} aria-pressed="${on}"`;
+  if (!rule.ok) {
+    const title = `Can't be kept: ${rule.why}${on ? " Click to take him off your keepers." : ""}`;
+    return `<button type="button" class="${cls}" ${common} ${on ? "" : "disabled"} title="${esc(title)}" aria-label="${esc(title)}"><s>K</s>${compact ? "" : " Can't keep"}</button>`;
+  }
+  const r = rule.round;
+  const title = on ? `Keeper in the ${roundLabel(r)} round. ${rule.why} Click to turn off.` : `Keep him: it would cost your ${roundLabel(r)}-round pick. ${rule.why}`;
+  const label = compact ? (on ? `K<small>${r}</small>` : "K") : (on ? `Keeper · ${roundLabel(r)} round` : `Keep (${roundLabel(r)} round)`);
+  return `<button type="button" class="${cls}" ${common} title="${esc(title)}" aria-label="${esc(title)}">${label}</button>`;
 }
+
+// In a profile: the rule in words, and (when the app can't see last season) "kept the year before too".
+function keeperDetail(pid) {
+  if (!S.rosters?.keeper?.enabled) return "";
+  const rule = keeperRule(pid);
+  const ask = rule.keptNow && !rule.prevKnown
+    ? ` <label class="keep-prior" title="Last season's keepers aren't in the draft data the app has. Tick if he was kept then too."><input type="checkbox" data-keep-prior="${esc(pid)}" data-season="${rule.s1}"${rule.markedPrev ? " checked" : ""}> Also kept in ${rule.s1}</label>` : "";
+  return `<div class="keep-rule${rule.ok ? "" : " banned"}">${rule.ok ? `Keeper cost: <b>${roundLabel(rule.round)} round</b>. ` : "<b>Can't be kept.</b> "}${esc(rule.why)}${ask}</div>`;
+}
+
+function refreshKeeperBits(pids) {
+  for (const pid of pids) {
+    document.querySelectorAll(`[data-keeper="${CSS.escape(pid)}"]`).forEach((b) => (b.outerHTML = keeperButton(pid, b.dataset.kv === "compact")));
+    document.querySelectorAll(`[data-keep-detail="${CSS.escape(pid)}"]`).forEach((d) => (d.innerHTML = keeperDetail(pid)));
+  }
+}
+
 async function toggleKeeper(pid) {
   try {
     const r = await api("/api/league/keeper", { player_id: pid, on: !isKeeper(pid) });
     rosterChanged(r.rosters);
-    document.querySelectorAll(`[data-keeper="${CSS.escape(pid)}"]`).forEach((b) => (b.outerHTML = keeperButton(pid, b.dataset.kv === "compact")));
+    refreshKeeperBits([pid]);
   } catch (e) { alert(e.message); }
 }
-const availMatch = (pid) => !S.avail || ownership(pid) === S.avail;
+
+async function setKeeperPrior(pid, season, on) {
+  try {
+    const r = await api("/api/league/keeper_prior", { player_id: pid, season, on });
+    S.rosters.keeper.prior = r.prior;
+    refreshKeeperBits([pid]);
+    renderBoard();
+  } catch (e) { alert(e.message); }
+}const availMatch = (pid) => !S.avail || ownership(pid) === S.avail;
 
 function showRosters() {
   const r = S.rosters;
@@ -2249,6 +2300,9 @@ function bind() {
     catch (err) { $("#mtMeta").textContent = err.message; }
   });
   // Keeper on/off buttons (roster table and player profile). Capture so the row's own click doesn't open the profile.
+  document.addEventListener("change", (e) => {
+    const c = e.target.closest("[data-keep-prior]"); if (c) setKeeperPrior(c.dataset.keepPrior, c.dataset.season, c.checked);
+  });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-keeper]"); if (!b) return;
     e.stopPropagation(); e.preventDefault();

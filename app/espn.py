@@ -142,3 +142,45 @@ def rosters(league, cookies):
                       "wins": r.get("wins", 0), "losses": r.get("losses", 0), "ties": r.get("ties", 0), "players": n})
     teams.sort(key=lambda t: (-t["wins"], t["losses"], t["name"].lower()))
     return {"teams": teams, "owners": owners, "unmatched": unmatched[:50], "fetched_at": int(time.time())}
+
+
+def _players_by_id(league, cookies, ids, season):
+    """Names, positions and teams for ESPN player IDs (players dropped since the draft aren't on rosters)."""
+    if not ids:
+        return {}
+    url = API.format(season=season, league=league) + "?view=kona_player_info"
+    headers = {"User-Agent": "FantasyFootballAnalyzer/1.0 (local app)", "Accept": "application/json",
+               "X-Fantasy-Filter": json.dumps({"players": {"filterIds": {"value": sorted(ids)}}})}
+    if cookies and cookies.get("espn_s2"):
+        headers["Cookie"] = f"espn_s2={urllib.parse.quote(cookies['espn_s2'], safe='%')}" + (f"; SWID={cookies['swid']}" if cookies.get("swid") else "")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=25) as r:
+            data = json.loads(r.read())
+    except (urllib.error.URLError, ValueError):
+        return {}
+    return {p["id"]: p.get("player") or {} for p in data.get("players") or [] if p.get("id") in ids}
+
+
+def draft(league, cookies, season=None):
+    """This season's draft: {pid: [{season, round, pick_no, in_round, roster_id, keeper}]}."""
+    season = season or _season()
+    d = get(league, cookies, ["mDraftDetail", "mRoster", "mTeam"], season=season)
+    known = {}
+    for t in d.get("teams") or []:
+        for e in ((t.get("roster") or {}).get("entries")) or []:
+            p = ((e.get("playerPoolEntry") or {}).get("player")) or {}
+            if p.get("id"):
+                known[p["id"]] = p
+    raw = (d.get("draftDetail") or {}).get("picks") or []
+    known.update(_players_by_id(league, cookies, {p["playerId"] for p in raw if p.get("playerId") and p["playerId"] not in known}, season))
+    match, picks = cbs._Matcher(), {}
+    for p in raw:
+        info = known.get(p.get("playerId")) or {}
+        pid = match.find({"fullname": info.get("fullName"), "position": POSITIONS.get(info.get("defaultPositionId"), ""),
+                          "pro_team": PRO_TEAMS.get(info.get("proTeamId"), "")})
+        if not pid:
+            continue
+        picks.setdefault(pid, []).append({
+            "season": str(season), "round": p.get("roundId"), "pick_no": p.get("overallPickNumber"),
+            "in_round": p.get("roundPickNumber"), "roster_id": p.get("teamId"), "keeper": bool(p.get("keeper")), "amount": None})
+    return picks

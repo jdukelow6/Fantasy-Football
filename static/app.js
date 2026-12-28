@@ -116,6 +116,69 @@ async function switchAppMode(mode) {
   location.reload();  // everything (league, rosters, board, rankings, tabs) reloads for the other mode
 }
 
+// ---------- league pills: every saved Sleeper league for this mode ----------
+const LP = { data: null, connecting: false };
+
+async function loadLeaguePills() {
+  try { LP.data = await api("/api/leagues"); } catch { LP.data = null; }
+  renderLeaguePills();
+}
+
+function renderLeaguePills(msg) {
+  const d = LP.data;
+  const typeIcon = { dynasty: "👑", keeper: "🔒", redraft: "" };
+  const pills = (d?.leagues || []).map((l) => `<span class="lpill${l.active ? " on" : ""}${l.custom ? " custom" : ""}" title="${esc(l.full_name || l.name)} · ${l.teams || "?"} teams · ${esc(l.type)}${l.active ? " (active)" : " · click to switch"}">
+      <button type="button" class="lpill-go" data-league="${esc(l.league_id)}">${typeIcon[l.type] ? `<span aria-hidden="true">${typeIcon[l.type]}</span> ` : ""}${esc(l.name)}</button>${l.custom ? "" : `<button type="button" class="lpill-x" data-disconnect="${esc(l.league_id)}" title="Disconnect ${esc(l.name)}" aria-label="Disconnect ${esc(l.name)}">×</button>`}</span>`).join("");
+  const add = LP.connecting
+    ? `<form class="lpill-form" id="lpForm"><input id="lpUser" placeholder="Sleeper username" value="${esc(d?.username || localStorage.getItem("sleeperUser") || "")}" autocomplete="off" aria-label="Sleeper username">
+        <button type="submit" class="lpill-ok">Connect all</button><button type="button" class="lpill-x" id="lpCancel" aria-label="Cancel">×</button></form>`
+    : `<button type="button" class="lpill add" id="lpAdd" title="${d?.username ? `Look for new leagues for ${esc(d.username)} (also checked once a day)` : "Connect every Sleeper league you're in"}">${d?.leagues?.length ? "+" : "+ Connect your Sleeper leagues"}</button>`;
+  const none = d && !d.leagues.length && !LP.connecting ? `<span class="lpill-none">No ${S.appMode === "dynasty" ? "dynasty" : "redraft"} leagues</span>` : "";
+  $("#leaguePills").innerHTML = none + pills + add + (msg ? `<span class="lpill-msg">${esc(msg)}</span>` : "");
+  if (LP.connecting) { const i = $("#lpUser"); i.focus(); i.select(); }
+}
+
+function reloadKeepingTab() {
+  sessionStorage.setItem("tab", document.querySelector(".tab.active")?.dataset.view || "rankings");
+  location.reload();
+}
+
+async function leaguePillClick(e) {
+  const go = e.target.closest("[data-league]"), x = e.target.closest("[data-disconnect]");
+  if (e.target.closest("#lpAdd")) { LP.connecting = true; renderLeaguePills(); return; }
+  if (e.target.closest("#lpCancel")) { LP.connecting = false; renderLeaguePills(); return; }
+  if (x) {
+    const l = LP.data.leagues.find((p) => p.league_id === x.dataset.disconnect);
+    if (!confirm(`Disconnect ${l?.name || "this league"}? It stays on Sleeper; you can connect it again with +.`)) return;
+    try { await api("/api/leagues/disconnect", { league_id: x.dataset.disconnect }); } catch (err) { renderLeaguePills(err.message); return; }
+    reloadKeepingTab(); return;
+  }
+  if (go) {
+    const l = LP.data.leagues.find((p) => p.league_id === go.dataset.league);
+    if (l?.active) return;
+    document.body.classList.add("mode-switching");
+    try { await api("/api/leagues/activate", { league_id: go.dataset.league }); }
+    catch (err) { document.body.classList.remove("mode-switching"); renderLeaguePills(err.message); return; }
+    reloadKeepingTab();
+  }
+}
+
+async function leagueConnectSubmit(e) {
+  if (e.target.id !== "lpForm") return;
+  e.preventDefault();
+  const name = $("#lpUser").value.trim();
+  if (!name) return;
+  localStorage.setItem("sleeperUser", name);
+  $("#lpForm button[type=submit]").disabled = true;
+  $("#lpForm button[type=submit]").textContent = "Connecting…";
+  try {
+    const r = await api("/api/leagues/connect", { username: name });
+    LP.connecting = false;
+    if (r.added.length || !LP.data?.leagues?.some((l) => l.active)) { reloadKeepingTab(); return; }
+    LP.data = r; renderLeaguePills(`No new leagues · ${r.total} connected`);
+  } catch (err) { LP.connecting = true; renderLeaguePills(err.message); }
+}
+
 async function startSync(season) {
   try {
     await api("/api/sync", { season: season || $("#syncSeason").value });
@@ -1882,6 +1945,10 @@ function bind() {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
   });
 
+  // League pills
+  $("#leaguePills").addEventListener("click", leaguePillClick);
+  $("#leaguePills").addEventListener("submit", leagueConnectSubmit);
+
   // Redraft / Dynasty
   $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-app-mode]"); if (b) switchAppMode(b.dataset.appMode); });
 
@@ -2230,6 +2297,7 @@ async function init() {
   loadTicker();
   try {
     await loadStatus();
+    loadLeaguePills();
     const lg = await api("/api/league");
     S.leagueTeams = lg.config.teams;
     if (lg.config.source === "sleeper" || lg.config.source === "custom") {

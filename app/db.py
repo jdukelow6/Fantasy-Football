@@ -149,8 +149,21 @@ def set_mode(mode):
     return mode
 
 
-def _key(key):
-    return f"{key}:dynasty" if key in MODE_KEYS and get_mode() == "dynasty" else key
+def _key(key, mode=None):
+    return f"{key}:dynasty" if key in MODE_KEYS and (mode or get_mode()) == "dynasty" else key
+
+
+def get_setting_for(mode, key, default=None):
+    """A mode's own copy of a setting, whichever mode is on now."""
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (_key(key, mode),)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def set_setting_for(mode, key, value):
+    with connect() as conn:
+        conn.execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (_key(key, mode), json.dumps(value)))
 
 
 def board_table():

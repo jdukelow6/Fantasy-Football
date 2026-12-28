@@ -134,6 +134,7 @@ def import_sleeper_league(league_id, user_id=None):
     mine = next((t for t in rosters["teams"] if cfg.get("user_id") and t["owner_id"] == cfg["user_id"]), None)
     if mine:
         set_my_team(mine["roster_id"])
+    remember(get_config())
     return get_config()
 
 
@@ -375,3 +376,176 @@ def set_my_team(roster_id):
 
 def points(stats, scoring):
     return sum(v * scoring[k] for k, v in stats.items() if k in scoring)
+
+
+# ---------- every Sleeper league you're in, saved until you disconnect it ----------
+# One list for the whole app ("sleeper_leagues"); each league belongs to the Redraft or the
+# Dynasty mode (Sleeper's dynasty leagues go to Dynasty, the rest to Redraft) and each mode
+# keeps its own active league in its league_config. Switching saves the active league's
+# settings (your team, type override) back into the list first, so nothing is lost.
+SAVED = "sleeper_leagues"
+RECHECK = 24 * 3600  # look for new or renewed leagues once a day
+
+
+def _short(name):
+    """'Diddle My Das (2026)' -> 'Diddle My Das'."""
+    return name.rsplit(" (", 1)[0] if name and name.endswith(")") else (name or "League")
+
+
+def _mode_of(lg_type):
+    return "dynasty" if lg_type == "dynasty" else "redraft"
+
+
+def _cfg_from(lg, user_id):
+    scoring = {k: v for k, v in (lg.get("scoring_settings") or {}).items() if isinstance(v, (int, float))}
+    roster = [s for s in (lg.get("roster_positions") or []) if s != "BN"]
+    return {**default_config(), "source": "sleeper", "league_id": str(lg["league_id"]),
+            "name": f"{lg.get('name', 'Sleeper league')} ({lg.get('season', '')})",
+            "teams": lg.get("total_rosters") or 12, "roster": roster or list(DEFAULT_ROSTER), "scoring": scoring,
+            "user_id": str(user_id) if user_id else None,
+            "league_type": LEAGUE_TYPES.get((lg.get("settings") or {}).get("type"), "redraft")}
+
+
+def _load_saved():
+    data = db.get_setting(SAVED) or {"leagues": {}}
+    changed = False
+    # Leagues connected before this list existed: keep them, in the mode they were connected in.
+    for mode in db.MODES:
+        c = db.get_setting_for(mode, "league_config")
+        if c and c.get("source") == "sleeper" and c.get("league_id") and str(c["league_id"]) not in data["leagues"]:
+            data["leagues"][str(c["league_id"])] = {"cfg": c, "mode": mode, "added_at": int(time.time())}
+            changed = True
+    if changed:
+        db.set_setting(SAVED, data)
+    return data
+
+
+def _stash_active(data):
+    """Copy the current mode's active league settings back into the list."""
+    c = get_config()
+    lid = str(c.get("league_id") or "")
+    if c.get("source") == "sleeper" and lid in data["leagues"]:
+        data["leagues"][lid]["cfg"] = c
+
+
+def connect_all(username):
+    """Find every NFL league this Sleeper user is in this season and save them all."""
+    username = (username or "").strip()
+    if not username:
+        raise ValueError("Enter your Sleeper username")
+    u = sleeper.user(username)
+    if not u or not u.get("user_id"):
+        raise ValueError(f"No Sleeper user named '{username}'")
+    uid = str(u["user_id"])
+    season = int((db.get_setting("nfl_state") or {}).get("season") or time.strftime("%Y"))
+    found = sleeper.user_leagues(uid, season) or sleeper.user_leagues(uid, season - 1) or []
+    data = _load_saved()
+    _stash_active(data)
+    added = []
+    for lg in found:
+        lid = str(lg["league_id"])
+        prev = str(lg.get("previous_league_id") or "")
+        old = data["leagues"].get(lid) or data["leagues"].get(prev)
+        cfg = _cfg_from(lg, uid)
+        if old:  # keep your own choices (team, type override) from the saved copy or last season's league
+            for k in ("my_roster_id", "league_type_override"):
+                if old["cfg"].get(k) is not None and (lid in data["leagues"] or k == "league_type_override"):
+                    cfg[k] = old["cfg"][k]
+        if not cfg.get("my_roster_id"):
+            try:
+                mine = next((r for r in sleeper.league_rosters(lid) or []
+                             if str(r.get("owner_id")) == uid or uid in [str(x) for x in r.get("co_owners") or []]), None)
+                cfg["my_roster_id"] = mine["roster_id"] if mine else None
+            except OSError:
+                pass
+        mode = old["mode"] if old else _mode_of(cfg.get("league_type_override") or cfg["league_type"])
+        if prev and prev in data["leagues"] and prev != lid:
+            data["leagues"].pop(prev)  # renewed for the new season: the new league takes its place
+            for m in db.MODES:
+                a = db.get_setting_for(m, "league_config") or {}
+                if str(a.get("league_id")) == prev:
+                    db.set_setting_for(m, "league_config", cfg)
+                    db.set_setting_for(m, "league_rosters", None)
+        if lid not in data["leagues"]:
+            added.append(_short(cfg["name"]))
+        data["leagues"][lid] = {"cfg": cfg, "mode": mode, "added_at": (old or {}).get("added_at") or int(time.time())}
+    data.update(username=username, user_id=uid, checked_at=int(time.time()))
+    db.set_setting(SAVED, data)
+    # A mode with no league yet starts on its first one.
+    for m in db.MODES:
+        a = db.get_setting_for(m, "league_config") or {}
+        if a.get("source") in ("sleeper", CUSTOM) and (a.get("source") == CUSTOM or str(a.get("league_id")) in data["leagues"]):
+            continue
+        first = next((e for e in data["leagues"].values() if e["mode"] == m), None)
+        if first:
+            db.set_setting_for(m, "league_config", first["cfg"])
+            db.set_setting_for(m, "league_rosters", None)
+    return {"added": added, "total": len(data["leagues"]), "username": username}
+
+
+def saved_leagues():
+    """Pills for the current mode: its saved Sleeper leagues plus a league you built, if any."""
+    data = _load_saved()
+    if data.get("username") and time.time() - data.get("checked_at", 0) > RECHECK:
+        try:
+            connect_all(data["username"])  # pick up new and renewed leagues without asking
+            data = _load_saved()
+        except (OSError, ValueError):
+            pass
+    _stash_active(data)
+    db.set_setting(SAVED, data)
+    mode, active = db.get_mode(), get_config()
+    pills = [{"league_id": lid, "name": _short(e["cfg"].get("name")), "full_name": e["cfg"].get("name"),
+              "teams": e["cfg"].get("teams"), "type": e["cfg"].get("league_type_override") or e["cfg"].get("league_type") or "redraft",
+              "active": active.get("source") == "sleeper" and str(active.get("league_id")) == lid}
+             for lid, e in sorted(data["leagues"].items(), key=lambda kv: kv[1].get("added_at", 0)) if e["mode"] == mode]
+    custom = get_custom()
+    if custom:
+        pills.append({"league_id": CUSTOM, "name": custom.get("name") or "My league", "full_name": custom.get("name"),
+                      "teams": len(custom.get("teams") or []), "type": custom.get("league_type") or "redraft",
+                      "custom": True, "active": active.get("source") == CUSTOM})
+    return {"mode": mode, "leagues": pills, "username": data.get("username"), "checked_at": data.get("checked_at")}
+
+
+def activate(league_id):
+    """Make a saved league the current mode's league."""
+    league_id = str(league_id or "")
+    data = _load_saved()
+    _stash_active(data)
+    db.set_setting(SAVED, data)
+    if league_id == CUSTOM:
+        return activate_custom()
+    entry = data["leagues"].get(league_id)
+    if not entry:
+        raise ValueError("That league isn't connected")
+    db.set_setting("league_config", entry["cfg"])
+    db.set_setting("league_rosters", None)
+    return entry["cfg"]
+
+
+def disconnect(league_id):
+    """Forget a saved league. A mode that was using it moves to its next league."""
+    league_id = str(league_id or "")
+    data = _load_saved()
+    _stash_active(data)
+    entry = data["leagues"].pop(league_id, None)
+    if not entry:
+        raise ValueError("That league isn't connected")
+    db.set_setting(SAVED, data)
+    for m in db.MODES:
+        a = db.get_setting_for(m, "league_config") or {}
+        if a.get("source") == "sleeper" and str(a.get("league_id")) == league_id:
+            nxt = next((e["cfg"] for e in data["leagues"].values() if e["mode"] == m), None)
+            db.set_setting_for(m, "league_config", nxt or default_config())
+            db.set_setting_for(m, "league_rosters", None)
+    return {"removed": _short(entry["cfg"].get("name"))}
+
+
+def remember(cfg):
+    """A league connected one at a time (League dialog) joins the list, in the current mode."""
+    if cfg.get("source") != "sleeper" or not cfg.get("league_id"):
+        return
+    data = _load_saved()
+    lid = str(cfg["league_id"])
+    data["leagues"][lid] = {"cfg": cfg, "mode": db.get_mode(), "added_at": (data["leagues"].get(lid) or {}).get("added_at") or int(time.time())}
+    db.set_setting(SAVED, data)

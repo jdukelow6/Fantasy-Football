@@ -652,3 +652,24 @@ body.mode-dynasty { --field-1: #2b1550; --field-2: #4b2a86; }
 @media (prefers-color-scheme: dark) { body.mode-dynasty { --field-1: #1b0d33; --field-2: #331c5e; } }
 .dyn-val { color: #6b3fc0; }
 @media (prefers-color-scheme: dark) { .dyn-val { color: #b99af5; } }
+
+/* League pills next to the Redraft / Dynasty switch */
+.league-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lpill { display: inline-flex; align-items: center; border-radius: 999px; background: rgb(255 255 255 / .1); border: 1px solid rgb(255 255 255 / .28);
+  color: #fff; font-size: 13px; overflow: hidden; transition: background .15s, box-shadow .15s; }
+.lpill:hover { background: rgb(255 255 255 / .18); }
+.lpill button { border: none; background: none; color: inherit; border-radius: 0; }
+.lpill-go { padding: 5px 4px 5px 12px; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lpill.custom .lpill-go { padding-right: 12px; }
+.lpill-x { padding: 5px 10px 5px 6px; opacity: .55; font-size: 15px; line-height: 1; }
+.lpill-x:hover { opacity: 1; color: #ffb4ab; }
+.lpill.on { background: linear-gradient(180deg, #ffe08a, var(--gold)); border-color: var(--gold); color: #2a1a00; box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
+.lpill.on .lpill-go { cursor: default; }
+.lpill.on .lpill-x:hover { color: #8a1c12; }
+.lpill.add { padding: 5px 12px; font-weight: 700; border-style: dashed; cursor: pointer; }
+.lpill-form { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 8px; border-radius: 999px; background: rgb(255 255 255 / .95); }
+.lpill-form input { border: none; background: none; color: #1b1f24; width: 150px; padding: 3px 4px; outline: none; }
+.lpill-form .lpill-ok { border: none; border-radius: 999px; padding: 4px 12px; font-weight: 700; background: var(--accent); color: #fff; }
+.lpill-form .lpill-x { color: #5b6470; background: none; border: none; }
+.lpill-none, .lpill-msg { font-size: 12px; color: rgb(255 255 255 / .75); }
+.lpill-msg { color: #ffe08a; }

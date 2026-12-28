@@ -159,6 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/waivers", self.get_waivers),
             ("/api/scores", self.get_scores),
             ("/api/standings", self.get_standings),
+            ("/api/leagues", self.get_leagues),
             ("/img/", self.get_image),
         ])
 
@@ -184,6 +185,9 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch([
             ("/api/sync", self.post_sync),
             ("/api/mode", self.post_mode),
+            ("/api/leagues/connect", self.post_leagues_connect),
+            ("/api/leagues/activate", self.post_leagues_activate),
+            ("/api/leagues/disconnect", self.post_leagues_disconnect),
             ("/api/league/import", self.post_league_import),
             ("/api/league/myteam", self.post_league_myteam),
             ("/api/league/rosters/refresh", self.post_rosters_refresh),
@@ -238,6 +242,29 @@ class Handler(BaseHTTPRequestHandler):
             "league": league.get_config()["name"],
             "app_mode": db.get_mode(),
         })
+
+    def get_leagues(self, path, q):
+        self._json(league.saved_leagues())
+
+    def _league_call(self, fn, *args):
+        try:
+            return fn(*args)
+        except ValueError as e:
+            raise ApiError(str(e))
+        except OSError as e:
+            raise ApiError(f"Couldn't reach Sleeper: {e}", 502)
+
+    def post_leagues_connect(self, path, q):
+        out = self._league_call(league.connect_all, self._read_json().get("username"))
+        self._json({**out, **league.saved_leagues()})
+
+    def post_leagues_activate(self, path, q):
+        cfg = self._league_call(league.activate, self._read_json().get("league_id"))
+        self._json({"league": cfg.get("name"), **league.saved_leagues()})
+
+    def post_leagues_disconnect(self, path, q):
+        out = self._league_call(league.disconnect, self._read_json().get("league_id"))
+        self._json({**out, **league.saved_leagues()})
 
     def post_mode(self, path, q):
         try:

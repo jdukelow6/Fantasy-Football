@@ -491,3 +491,96 @@ table.teamstats td { padding: 3px 6px; }
 .weektable th { position: static; cursor: default; }
 
 .tooltip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); padding: 6px 9px; border-radius: 6px; font-size: 12px; z-index: 100; white-space: nowrap; }
+
+/* ===================== Theme refresh: stadium look ===================== */
+:root {
+  --field-1: #0f4d32; --field-2: #1a7a4c; --gold: #f2b632; --gold-2: #e0901a;
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / .06), 0 1px 3px rgb(16 24 40 / .08);
+  --shadow-md: 0 4px 14px rgb(16 24 40 / .10);
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --field-1: #0a2e1f; --field-2: #135a39; --shadow-sm: 0 1px 3px rgb(0 0 0 / .5); --shadow-md: 0 6px 18px rgb(0 0 0 / .5); }
+}
+body {
+  background:
+    radial-gradient(1200px 400px at 10% -10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+    radial-gradient(900px 400px at 100% 0%, color-mix(in srgb, var(--gold) 10%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* Header: a football field, with yard lines */
+.topbar {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 78px, rgb(255 255 255 / .07) 78px 80px),
+    linear-gradient(120deg, var(--field-1), var(--field-2));
+  border-bottom: 3px solid var(--gold);
+  color: #fff; box-shadow: 0 4px 18px rgb(0 0 0 / .18);
+}
+.topbar h1 { font-size: 19px; font-weight: 800; letter-spacing: .01em; text-shadow: 0 1px 2px rgb(0 0 0 / .35); }
+.topbar .sub { color: rgb(255 255 255 / .75); }
+.logo { font-size: 30px; filter: drop-shadow(0 2px 3px rgb(0 0 0 / .35)); display: inline-block; transition: transform .4s; }
+.brand:hover .logo { transform: rotate(-20deg) scale(1.1); }
+
+.tabs { gap: 6px; flex-wrap: wrap; }
+.tab {
+  display: inline-flex; align-items: center; gap: 6px; color: rgb(255 255 255 / .85);
+  padding: 7px 14px; border-radius: 999px; border: 1px solid transparent; transition: background .15s, color .15s, transform .15s;
+}
+.tab:hover { background: rgb(255 255 255 / .12); color: #fff; border-color: rgb(255 255 255 / .18); }
+.tab .tab-ico { font-size: 16px; line-height: 1; transition: transform .2s; }
+.tab:hover .tab-ico { transform: translateY(-2px) scale(1.15); }
+.tab.active { background: #fff; color: var(--field-1); box-shadow: 0 2px 8px rgb(0 0 0 / .25); border-color: #fff; }
+@media (prefers-color-scheme: dark) { .tab.active { background: var(--surface); color: #7ee2ae; border-color: var(--surface); } }
+
+.topbar .chip { background: rgb(255 255 255 / .12); border-color: rgb(255 255 255 / .3); color: #fff; }
+.topbar .chip:hover { background: rgb(255 255 255 / .2); border-color: rgb(255 255 255 / .5); }
+.topbar select { background: rgb(255 255 255 / .12); border-color: rgb(255 255 255 / .3); color: #fff; }
+.topbar select option { color: #1b1f24; background: #fff; }
+.topbar button.primary { background: linear-gradient(180deg, var(--gold), var(--gold-2)); border-color: var(--gold-2); color: #2a1a00; text-shadow: none; }
+
+/* Buttons */
+button { transition: transform .12s, box-shadow .12s, background .12s, border-color .12s; }
+button.primary { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent)); box-shadow: var(--shadow-sm); }
+button.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.seg { box-shadow: var(--shadow-sm); border-radius: 999px; }
+.seg button.on { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent)); }
+.quick button:hover { border-color: var(--accent); color: var(--accent); }
+input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; border-color: var(--accent); }
+
+/* Cards */
+.table-wrap, .dr-panel, .empty { box-shadow: var(--shadow-sm); border-radius: var(--radius); }
+.dr-panel { transition: box-shadow .2s, transform .2s; border-top: 3px solid var(--accent); }
+.dr-panel:hover { box-shadow: var(--shadow-md); }
+.dr-panels > .dr-panel:nth-child(2) { border-top-color: var(--danger); }
+.dr-panels > .dr-panel:nth-child(3) { border-top-color: var(--gold); }
+.empty { border-style: solid; background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--accent) 5%, var(--surface))); }
+.wx { background: var(--surface); box-shadow: var(--shadow-sm); }
+.kpi { background: linear-gradient(180deg, var(--surface-2), color-mix(in srgb, var(--accent) 7%, var(--surface-2))); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
+.kpi .v { color: var(--accent); }
+
+/* Headings with an accent bar */
+.mt-h, .dr-panel h3, .wx h3 { position: relative; padding-left: 11px; }
+.mt-h::before, .dr-panel h3::before, .wx h3::before {
+  content: ""; position: absolute; left: 0; top: .15em; bottom: .15em; width: 4px; border-radius: 4px;
+  background: linear-gradient(180deg, var(--gold), var(--accent));
+}
+.wx summary h3, .wx > summary { list-style-position: inside; }
+
+/* Tables */
+thead th { background: linear-gradient(180deg, var(--surface-2), color-mix(in srgb, var(--accent) 8%, var(--surface-2))); text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+tbody tr:hover td { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.pos { box-shadow: inset 0 -2px 0 rgb(0 0 0 / .15); letter-spacing: .03em; }
+
+/* Dialogs (player profile etc.) */
+dialog { border: none; border-radius: 16px; box-shadow: 0 24px 60px rgb(0 0 0 / .35); border-top: 5px solid var(--accent); }
+dialog::backdrop { background: rgb(6 30 20 / .55); backdrop-filter: blur(3px); }
+
+/* Smooth tab changes */
+.view:not(.hidden) { animation: view-in .22s ease-out; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .view:not(.hidden) { animation: none; } .logo, .tab .tab-ico, button { transition: none; } }
+
+/* Thin scrollbars */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent; }

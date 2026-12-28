@@ -1754,15 +1754,23 @@ function bind() {
     else if (t.dataset.view === "prospects") { if (P.data) renderProspects(); else loadProspects(); }
     else if (t.dataset.view === "myteam") { if (MT.data) renderMyTeam(); loadMyTeam(); }  // league settings may have changed
     else if (t.dataset.view === "mock") loadMock();
-    else if (t.dataset.view === "draftreview") { if (DR.data) renderDraftReview(); else loadDraftReview(); }
-    else if (t.dataset.view === "waivers") { if (WW.data) renderWaivers(); else loadWaivers(); }
-    else renderRankings();
+    // Every tab opens on the current (most recent) season; an older season picked earlier is dropped.
+    else if (t.dataset.view === "draftreview") {
+      if (DR.data && !DR.older) renderDraftReview(); else { DR.older = false; loadDraftReview(DR.data?.league_id); }
+    } else if (t.dataset.view === "waivers") {
+      if (WW.data && !WW.older) renderWaivers(); else { WW.older = false; loadWaivers(WW.data?.league_id); }
+    } else {
+      const opts = [...$("#season").options].map((o) => o.value);
+      const latest = opts.find((s) => S.status?.seasons?.[s]) || opts[0];
+      if (latest && S.season !== latest) { S.season = latest; $("#season").value = latest; resetWeeks(); loadRankings(); }
+      else renderRankings();
+    }
   }));
 
   // Draft analyzer
   $("#drLoad").addEventListener("click", () => loadDraftReview($("#drLeague").value.trim()));
   $("#drLeague").addEventListener("keydown", (e) => { if (e.key === "Enter") loadDraftReview(e.target.value.trim()); });
-  $("#drSeason").addEventListener("change", (e) => loadDraftReview(DR.data?.league_id, e.target.value));
+  $("#drSeason").addEventListener("change", (e) => { DR.older = true; loadDraftReview(DR.data?.league_id, e.target.value); });
   $("#drColor").addEventListener("change", (e) => { DR.color = e.target.value; renderDraftReview(); });
   $("#view-draftreview").addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);
@@ -1771,7 +1779,7 @@ function bind() {
   // Waiver wizard
   $("#wwLoad").addEventListener("click", () => loadWaivers($("#wwLeague").value.trim()));
   $("#wwLeague").addEventListener("keydown", (e) => { if (e.key === "Enter") loadWaivers(e.target.value.trim()); });
-  $("#wwSeason").addEventListener("change", (e) => loadWaivers(WW.data?.league_id, e.target.value));
+  $("#wwSeason").addEventListener("change", (e) => { WW.older = true; loadWaivers(WW.data?.league_id, e.target.value); });
   $("#wwFilter").addEventListener("change", (e) => { WW.filter = e.target.value; renderWaivers(); });
   $("#view-waivers").addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]"); if (o) openPlayer(o.dataset.open);

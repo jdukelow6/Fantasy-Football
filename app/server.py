@@ -206,9 +206,14 @@ class Handler(BaseHTTPRequestHandler):
             ("/api/mockdraft", self.post_mockdraft),
         ])
 
-    # ---------- manual mock drafts: saved whole, as the page sends them ----------
+    # ---------- manual mock drafts: saved whole, as the page sends them, one per league ----------
+    @staticmethod
+    def _mock_key():
+        """Which saved mock: the open league's own ("none" with no league open)."""
+        return str(league.get_config().get("league_id") or league.get_config().get("source") or "none")
+
     def get_mockdraft(self, path, q):
-        self._json({"mock": db.get_setting("mock_draft")})
+        self._json({"mock": (db.get_setting("mock_drafts") or {}).get(self._mock_key())})
 
     def post_mockdraft(self, path, q):
         m = self._read_json().get("mock")
@@ -228,7 +233,12 @@ class Handler(BaseHTTPRequestHandler):
                  "my_slot": clamp(m.get("my_slot") or 1, 1, teams), "source": "rank" if m.get("source") == "rank" else "board",
                  "names": [str(n)[:40] for n in (m.get("names") or [])][:teams],
                  "picks": [str(p) if p else None for p in picks]}
-        db.set_setting("mock_draft", m)
+        saved = db.get_setting("mock_drafts") or {}
+        if m is None:
+            saved.pop(self._mock_key(), None)
+        else:
+            saved[self._mock_key()] = m
+        db.set_setting("mock_drafts", saved)
         self._json({"mock": m})
 
     def get_status(self, path, q):

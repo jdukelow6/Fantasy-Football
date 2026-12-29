@@ -60,8 +60,8 @@ def _season():
     return int((db.get_setting("nfl_state") or {}).get("season") or time.strftime("%Y"))
 
 
-def get(league, cookies, views, season=None):
-    q = urllib.parse.urlencode([("view", v) for v in views])
+def get(league, cookies, views, season=None, params=None):
+    q = urllib.parse.urlencode([("view", v) for v in views] + list((params or {}).items()))
     url = API.format(season=season or _season(), league=league) + "?" + q
     headers = {"User-Agent": "FantasyFootballAnalyzer/1.0 (local app)", "Accept": "application/json"}
     if cookies and cookies.get("espn_s2"):
@@ -184,3 +184,64 @@ def draft(league, cookies, season=None):
             "season": str(season), "round": p.get("roundId"), "pick_no": p.get("overallPickNumber"),
             "in_round": p.get("roundPickNumber"), "roster_id": p.get("teamId"), "keeper": bool(p.get("keeper")), "amount": None})
     return picks
+
+
+def season_moves(league, cookies, season, weeks):
+    """Waiver claims and free-agent adds, plus every team's weekly roster, for the Waiver Wizard."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6) as ex:
+        txs = list(ex.map(lambda w: get(league, cookies, ["mTransactions2"], season, {"scoringPeriodId": w}), weeks))
+        ros = list(ex.map(lambda w: get(league, cookies, ["mRoster"], season, {"scoringPeriodId": w}), weeks))
+    s = get(league, cookies, ["mSettings", "mTeam"], season)
+    st = s.get("settings") or {}
+    known = {}
+    for d in ros:
+        for t in d.get("teams") or []:
+            for e in ((t.get("roster") or {}).get("entries")) or []:
+                p = ((e.get("playerPoolEntry") or {}).get("player")) or {}
+                if p.get("id"):
+                    known[p["id"]] = p
+    raw, seen = [], set()
+    for d in txs:
+        for x in d.get("transactions") or []:
+            if x.get("id") in seen or x.get("status") != "EXECUTED" or x.get("type") not in ("WAIVER", "FREEAGENT"):
+                continue
+            seen.add(x.get("id"))
+            raw.append(x)
+    ids = {i.get("playerId") for x in raw for i in x.get("items") or []} - set(known) - {None}
+    known.update(_players_by_id(league, cookies, ids, season))
+    match, pid_of = cbs._Matcher(), {}
+
+    def pid(espn_id):
+        if espn_id not in pid_of:
+            p = known.get(espn_id) or {}
+            pid_of[espn_id] = match.find({"fullname": p.get("fullName"), "position": POSITIONS.get(p.get("defaultPositionId"), ""),
+                                          "pro_team": PRO_TEAMS.get(p.get("proTeamId"), "")})
+        return pid_of[espn_id]
+
+    transactions = []
+    for x in raw:
+        adds = {pid(i["playerId"]): str(i.get("toTeamId")) for i in x.get("items") or [] if i.get("type") == "ADD" and pid(i.get("playerId"))}
+        drops = {pid(i["playerId"]): str(i.get("fromTeamId")) for i in x.get("items") or [] if i.get("type") == "DROP" and pid(i.get("playerId"))}
+        if adds:
+            transactions.append({"type": "waiver" if x["type"] == "WAIVER" else "free_agent", "week": x.get("scoringPeriodId"),
+                                 "created": x.get("processDate") or x.get("proposedDate"), "adds": adds, "drops": drops,
+                                 "bid": x.get("bidAmount") or None})
+    lineups = {}
+    for w, d in zip(weeks, ros):
+        wk = {}
+        for t in d.get("teams") or []:
+            m = wk[str(t["id"])] = {"players": [], "starters": [], "points": {}}
+            for e in ((t.get("roster") or {}).get("entries")) or []:
+                p = pid(((e.get("playerPoolEntry") or {}).get("player") or {}).get("id"))
+                if p:
+                    m["players"].append(p)
+                    if e.get("lineupSlotId") not in (20, 21):
+                        m["starters"].append(p)
+        if wk:
+            lineups[str(w)] = wk
+    acq = st.get("acquisitionSettings") or {}
+    return {"team_names": {str(t["id"]): _team_name(t) for t in s.get("teams") or []},
+            "faab": bool(acq.get("isUsingAcquisitionBudget")), "budget": acq.get("acquisitionBudget") or 0,
+            "playoff_week": ((st.get("scheduleSettings") or {}).get("matchupPeriodCount") or 14) + 1,
+            "transactions": transactions, "matchups": lineups}

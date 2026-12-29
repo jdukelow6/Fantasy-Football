@@ -14,7 +14,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import db
+import cbs
 import draft_review
+import espn
+import league
 import rankings
 import sleeper
 import sync
@@ -67,6 +70,59 @@ def _season_data(league_id, season, current):
     return data
 
 
+def _site_data(cfg, season, current):
+    """A CBS or ESPN league's season, in the same shape as _season_data (current season only)."""
+    key = f"waivers:{cfg['league_id']}"
+    cached = db.get_setting(key)
+    if cached and cached.get("season") == str(season) and (not current or time.time() - cached.get("fetched_at", 0) < CURRENT_MAX_AGE):
+        return cached
+    state = db.get_setting("nfl_state") or {}
+    scored = (sync.weeks_played(state, season) if state else 0) or WEEKS
+    weeks = list(range(1, min(WEEKS, scored + 1) + 1))  # the week after the last scored one may already have pickups
+    if cfg["source"] == league.CBS:
+        token = cbs.token_for(cfg.get("cbs_league"))
+        if not token:
+            raise ValueError("No CBS token saved. Connect the league again with +.")
+        info = cbs.league_details(token, cfg["cbs_league"])
+        lineups = cbs.weekly_lineups(token, cfg["cbs_league"], weeks)
+        names = {str(t["roster_id"]): t["name"] for t in (league.get_rosters() or {}).get("teams") or []}
+        d = {"team_names": names, "faab": False, "budget": 0, "playoff_week": (info["regular_weeks"] or 14) + 1,
+             "transactions": _moves_from_lineups(lineups, league.get_drafts(cfg).get("picks") or {}, str(season)),
+             "matchups": lineups, "derived": True}
+    else:
+        d = espn.season_moves(cfg["espn_league"], espn.cookies_for(cfg["espn_league"]), int(season), weeks)
+    d.update({"league_id": cfg["league_id"], "season": str(season), "fetched_at": int(time.time()), "last_scored": scored,
+              "cfg": {"name": cfg.get("name") or "League", "teams": cfg.get("teams") or 12,
+                      "roster": list(cfg.get("roster") or []), "scoring": dict(cfg.get("scoring") or {})}})
+    db.set_setting(key, d)
+    return d
+
+
+def _moves_from_lineups(lineups, draft_picks, season):
+    """CBS has no transaction log in its API, so pickups are read from the weekly rosters: a player who
+    turns up on a team without being drafted or traded there (he was on no roster the week before)
+    was picked up that week. Drops are the players who left that team for no other roster."""
+    prev = {}
+    for pid, lst in draft_picks.items():
+        p = next((x for x in lst if x.get("season") == season), None)
+        if p and p.get("roster_id") is not None:
+            prev[pid] = str(p["roster_id"])
+    out = []
+    for w in sorted(lineups, key=int):
+        now = {pid: rid for rid, m in lineups[w].items() for pid in m["players"]}
+        by_team = {}
+        for pid, rid in now.items():
+            if pid not in prev:
+                by_team.setdefault(rid, {"adds": {}, "drops": {}})["adds"][pid] = rid
+        for pid, rid in prev.items():
+            if pid not in now and rid in by_team:
+                by_team[rid]["drops"][pid] = rid
+        for rid, tx in by_team.items():
+            out.append({"type": "free_agent", "week": int(w), "created": None, "bid": None, **tx})
+        prev = now
+    return out
+
+
 def _grade(value, pct):
     """pct = share of this season's pickups at the same position that scored fewer points."""
     if value <= 0:
@@ -77,20 +133,29 @@ def _grade(value, pct):
 
 
 def analyze(league_id=None, season=None):
-    league_id = str(league_id or draft_review.default_league_id() or "").strip()
-    if not league_id:
-        return {"ready": False, "message": "Enter your Sleeper league ID to load its waiver history."}
-    if not league_id.isdigit():
-        raise ValueError("A Sleeper league ID is a long number, like 1048293746512345678")
-    seasons = draft_review._chain(league_id)
-    if not seasons:
-        raise ValueError("No Sleeper league found with that ID")
-    choice = (next((s for s in seasons if s["season"] == str(season)), None) if season else None) or seasons[0]
     state = db.get_setting("nfl_state") or {}
-    current = choice["season"] == str(state.get("season"))
-    d = _season_data(choice["league_id"], choice["season"], current)
-    base = {"ready": True, "league_id": league_id, "season": choice["season"], "league_name": choice["name"],
-            "seasons": [{"season": s["season"]} for s in seasons]}
+    site = draft_review.site_league(league_id)
+    if site:
+        # CBS and ESPN: the open league, this season only.
+        now = str(state.get("season") or time.strftime("%Y"))
+        d = _site_data(site, now, True)
+        base = {"ready": True, "league_id": site["league_id"], "site": site["source"], "season": now,
+                "league_name": site.get("name") or "League", "seasons": [{"season": now}], "derived": d.get("derived", False)}
+        current = True
+    else:
+        league_id = str(league_id or draft_review.default_league_id() or "").strip()
+        if not league_id:
+            return {"ready": False, "message": draft_review.no_league_message("waiver history")}
+        if not league_id.isdigit():
+            raise ValueError("A Sleeper league ID is a long number, like 1048293746512345678")
+        seasons = draft_review._chain(league_id)
+        if not seasons:
+            raise ValueError("No Sleeper league found with that ID")
+        choice = (next((s for s in seasons if s["season"] == str(season)), None) if season else None) or seasons[0]
+        current = choice["season"] == str(state.get("season"))
+        d = _season_data(choice["league_id"], choice["season"], current)
+        base = {"ready": True, "league_id": league_id, "site": "sleeper", "season": choice["season"], "league_name": choice["name"],
+                "seasons": [{"season": s["season"]} for s in seasons]}
     if not d["matchups"]:
         return {**base, "message": f"No games played in the {choice['season']} season yet."}
 
@@ -111,6 +176,11 @@ def analyze(league_id=None, season=None):
     weekly_pts = {}  # pid -> {week: pts}, from his own stats, with the league's scoring
     for r in ranked["rows"]:
         weekly_pts[r["player_id"]] = dict((w, p) for w, p in r.get("weekly") or [])
+    # Points come from the stats on this computer: stop at the last week they cover, so a pickup
+    # made since the last sync shows as "not scored yet" instead of a zero.
+    synced = max((w for wk in weekly_pts.values() for w in wk), default=0)
+    if synced:
+        last_week = min(last_week, synced)
 
     moves = []
     for i, t in enumerate(sorted(d["transactions"], key=lambda x: (x["week"] or 0, x["created"] or 0))):
@@ -129,7 +199,7 @@ def analyze(league_id=None, season=None):
                     continue  # added after that week's lineups locked: try the next week
                 held += 1
                 last_held = w
-                pts = float(m["points"].get(pid) or 0)
+                pts = float(m["points"].get(pid) or (weekly_pts.get(pid) or {}).get(w) or 0)
                 if pid in m["starters"]:
                     started += 1
                     start_pts += pts

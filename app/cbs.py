@@ -10,6 +10,7 @@ CBS players are matched to the app's (Sleeper) players by name, position and NFL
 """
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.error
 import urllib.parse
@@ -233,3 +234,43 @@ def draft(token, league, season):
             "in_round": _num(p.get("round_pick")) or None, "roster_id": _rid((p.get("team") or {}).get("id"), None),
             "keeper": str(p.get("is_keeper")) in ("1", "true", "True"), "amount": None})
     return picks
+
+
+def league_details(token, league):
+    """Season facts for the Waiver Wizard: weeks in the regular season and the current week."""
+    d = get("league/details", token, league)
+    d = d.get("league_details") or d
+    return {"regular_weeks": _num(d.get("regular_season_periods")), "current": _num(d.get("current_period")),
+            "name": d.get("name") or league}
+
+
+def weekly_lineups(token, league, weeks):
+    """Every team's players in each week, from CBS's live scoring (CBS serves the current season only):
+    {week: {roster_id: {players: [pid], starters: [pid], points: {pid: CBS fantasy points}}}}."""
+    match = _Matcher()
+
+    def one(w):
+        try:
+            ls = get("league/scoring/live", token, league, period=str(w)).get("live_scoring") or {}
+        except CbsError:
+            return None
+        out = {}
+        for i, t in enumerate(ls.get("teams") or []):
+            rid = _rid(t.get("id"), i + 1)
+            m = out[str(rid)] = {"players": [], "starters": [], "points": {}}
+            for p in t.get("players") or []:
+                pid = match.find(p)
+                if not pid:
+                    continue
+                m["players"].append(pid)
+                if str(p.get("status")) == "Active":
+                    m["starters"].append(pid)
+                try:
+                    m["points"][pid] = float(p.get("fpts") or 0)
+                except (TypeError, ValueError):
+                    pass
+        return out or None
+
+    with ThreadPoolExecutor(6) as ex:
+        found = list(ex.map(one, weeks))
+    return {str(w): r for w, r in zip(weeks, found) if r}

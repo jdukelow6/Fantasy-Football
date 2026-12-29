@@ -23,11 +23,55 @@ SEASONS_BACK = 6
 
 
 def default_league_id():
-    """The connected Sleeper league, or the last one this app saw drafts for."""
+    """The open Sleeper league. With a CBS, ESPN or hand-made league open there's no Sleeper ID to
+    fall back on (site_league handles CBS and ESPN); with no league at all, the last one looked at."""
     cfg = league.get_config()
     if cfg.get("source") == "sleeper" and cfg.get("league_id"):
         return str(cfg["league_id"])
-    return str((db.get_setting("league_drafts") or {}).get("league_id") or db.get_setting("draft_review_league") or "") or None
+    if cfg.get("source") in (league.CBS, league.ESPN, league.CUSTOM):
+        return None
+    last = str(db.get_setting("draft_review_league") or "")
+    return last if last.isdigit() else None
+
+
+def site_league(league_id=None):
+    """The open league's settings when it's a CBS or ESPN league and no other league was asked for."""
+    cfg = league.get_config()
+    if cfg.get("source") in (league.CBS, league.ESPN) and (not league_id or str(league_id) == str(cfg.get("league_id"))):
+        return cfg
+    if league_id and str(league_id).startswith(("cbs:", "espn:")):
+        raise ValueError("Open that league first: click its pill at the top.")
+    return None
+
+
+def no_league_message(what):
+    if league.get_config().get("source") == league.CUSTOM:
+        return f"A league you made yourself has no {what} to load. Enter a Sleeper league ID to look at one, or open a Sleeper, CBS or ESPN league with its pill at the top."
+    return f"Enter your Sleeper league ID to load its {what}, or open a CBS or ESPN league with its pill at the top."
+
+
+def _site_draft(cfg, season):
+    """A CBS or ESPN league's draft this season, in the same shape as _draft."""
+    picks = [{"player_id": pid, **p} for pid, lst in (league.get_drafts(cfg).get("picks") or {}).items() for p in lst
+             if p.get("season") == str(season)]
+    if not picks:
+        return None
+    teams = cfg.get("teams") or 12
+    names = {str(t["roster_id"]): t["name"] for t in (league.get_rosters() or {}).get("teams") or []}
+    slot_of = {str(p["roster_id"]): p.get("in_round") or ((p.get("pick_no") or 1) - 1) % teams + 1
+               for p in picks if p.get("round") == 1 and p.get("roster_id") is not None}
+    return {
+        "league_id": cfg["league_id"], "draft_id": f"{cfg['league_id']}:{season}", "season": str(season),
+        "name": cfg.get("name") or "League", "type": "snake", "status": "complete",
+        "rounds": max((p.get("round") or 0) for p in picks), "teams": teams,
+        "slot_to_roster": {str(s): int(r) if r.isdigit() else r for r, s in slot_of.items()},
+        "team_names": names,
+        "cfg": {"name": cfg.get("name") or "League", "teams": teams, "roster": list(cfg.get("roster") or league.DEFAULT_ROSTER),
+                "scoring": dict(cfg.get("scoring") or {})},
+        "picks": [{"player_id": p["player_id"], "round": p.get("round"), "pick_no": p.get("pick_no"),
+                   "draft_slot": slot_of.get(str(p.get("roster_id"))), "roster_id": p.get("roster_id"),
+                   "keeper": bool(p.get("keeper")), "amount": p.get("amount"), "name": "", "position": None} for p in picks],
+    }
 
 
 def _chain(league_id):
@@ -148,23 +192,33 @@ def _injuries(season, weeks, player_ids):
 
 
 def analyze(league_id=None, season=None):
-    league_id = str(league_id or default_league_id() or "").strip()
-    if not league_id:
-        return {"ready": False, "message": "Enter your Sleeper league ID to load its drafts."}
-    if not league_id.isdigit():
-        raise ValueError("A Sleeper league ID is a long number, like 1048293746512345678")
-    seasons = _chain(league_id)
-    if not seasons:
-        raise ValueError("No Sleeper league found with that ID")
-    db.set_setting("draft_review_league", league_id)
-    choice = next((s for s in seasons if s["season"] == str(season)), None) if season else None
-    choice = choice or next((s for s in seasons if any(d["status"] == "complete" for d in s["drafts"])), seasons[0])
-    draft = next((d for d in choice["drafts"] if d["status"] == "complete"), None)
-    base = {"ready": True, "league_id": league_id, "season": choice["season"], "league_name": choice["name"],
-            "seasons": [{"season": s["season"], "drafts": len([d for d in s["drafts"] if d["status"] == "complete"])} for s in seasons]}
-    if not draft:
-        return {**base, "message": f"No completed draft in the {choice['season']} season."}
-    d = _draft(choice["league_id"], draft["draft_id"])
+    site = site_league(league_id)
+    if site:
+        # CBS and ESPN serve this season's draft only.
+        now = str((db.get_setting("nfl_state") or {}).get("season") or time.strftime("%Y"))
+        d = _site_draft(site, now)
+        base = {"ready": True, "league_id": site["league_id"], "site": site["source"], "season": now,
+                "league_name": site.get("name") or "League", "seasons": [{"season": now, "drafts": 1 if d else 0}]}
+        if not d:
+            return {**base, "message": f"No completed draft in the {now} season yet."}
+    else:
+        league_id = str(league_id or default_league_id() or "").strip()
+        if not league_id:
+            return {"ready": False, "message": no_league_message("drafts")}
+        if not league_id.isdigit():
+            raise ValueError("A Sleeper league ID is a long number, like 1048293746512345678")
+        seasons = _chain(league_id)
+        if not seasons:
+            raise ValueError("No Sleeper league found with that ID")
+        db.set_setting("draft_review_league", league_id)
+        choice = next((s for s in seasons if s["season"] == str(season)), None) if season else None
+        choice = choice or next((s for s in seasons if any(d["status"] == "complete" for d in s["drafts"])), seasons[0])
+        draft = next((d for d in choice["drafts"] if d["status"] == "complete"), None)
+        base = {"ready": True, "league_id": league_id, "site": "sleeper", "season": choice["season"], "league_name": choice["name"],
+                "seasons": [{"season": s["season"], "drafts": len([d for d in s["drafts"] if d["status"] == "complete"])} for s in seasons]}
+        if not draft:
+            return {**base, "message": f"No completed draft in the {choice['season']} season."}
+        d = _draft(choice["league_id"], draft["draft_id"])
 
     # How the season went, with that league's scoring and lineup.
     state = db.get_setting("nfl_state") or {}

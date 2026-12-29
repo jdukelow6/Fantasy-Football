@@ -170,13 +170,13 @@
   <!-- DRAFT ANALYZER -->
   <section id="view-draftreview" class="view hidden">
     <div class="controls">
-      <label>Sleeper league ID <input id="drLeague" inputmode="numeric" placeholder="e.g. 1048293746512345678" size="22"></label>
-      <button id="drLoad" class="primary">Load drafts</button>
+      <span id="drIdBox" class="id-box"><label>Sleeper league ID <input id="drLeague" inputmode="numeric" placeholder="e.g. 1048293746512345678" size="22"></label>
+      <button id="drLoad" class="primary">Load drafts</button></span>
       <label>Season <select id="drSeason"></select></label>
       <label>Color by <select id="drColor"><option value="value">Value over draft slot (points)</option><option value="pos">Position: drafted vs finished</option></select></label>
       <span class="meta" id="drMeta"></span>
     </div>
-    <div class="empty hidden" id="drEmpty"><h2>Load your league's draft</h2><p id="drEmptyMsg">Enter your Sleeper league ID (the long number in the league's web address) and click Load drafts. Earlier seasons of the league come with it.</p></div>
+    <div class="empty hidden" id="drEmpty"><h2>Load your league's draft</h2><p id="drEmptyMsg">The open league's draft loads here. For another Sleeper league, enter its league ID (the long number in its web address) and click Load drafts; earlier seasons come with it.</p></div>
     <div id="drBody"></div>
   </section>
 
@@ -198,14 +198,14 @@
   <!-- WAIVER WIZARD -->
   <section id="view-waivers" class="view hidden">
     <div class="controls">
-      <label>Sleeper league ID <input id="wwLeague" inputmode="numeric" placeholder="e.g. 1048293746512345678" size="22"></label>
-      <button id="wwLoad" class="primary">Load pickups</button>
+      <span id="wwIdBox" class="id-box"><label>Sleeper league ID <input id="wwLeague" inputmode="numeric" placeholder="e.g. 1048293746512345678" size="22"></label>
+      <button id="wwLoad" class="primary">Load pickups</button></span>
       <label>Season <select id="wwSeason"></select></label>
       <label>Show <select id="wwFilter">
         <option value="">All pickups</option><option value="great,good">Great and good</option><option value="ok">OK</option><option value="bad">Bad</option></select></label>
       <span class="meta" id="wwMeta"></span>
     </div>
-    <div class="empty hidden" id="wwEmpty"><h2>Load your league's pickups</h2><p id="wwEmptyMsg">Enter your Sleeper league ID and click Load pickups. Earlier seasons of the league come with it.</p></div>
+    <div class="empty hidden" id="wwEmpty"><h2>Load your league's pickups</h2><p id="wwEmptyMsg">The open league's pickups load here. For another Sleeper league, enter its league ID and click Load pickups; earlier seasons come with it.</p></div>
     <div id="wwBody"></div>
   </section>
 

@@ -1521,7 +1521,8 @@ function renderDraftReview() {
     if (d?.message) $("#drEmptyMsg").textContent = d.message;
     return;
   }
-  $("#drLeague").value = d.league_id;
+  $("#drLeague").value = d.site === "sleeper" ? d.league_id : "";
+  $("#drIdBox").classList.toggle("hidden", d.site === "cbs" || d.site === "espn");
   $("#drSeason").innerHTML = d.seasons.map((s) => option(s.season, `${s.season}${s.drafts ? "" : " (no draft)"}`, d.season)).join("");
   if (!d.picks) {
     $("#drEmpty").classList.remove("hidden"); $("#drEmptyMsg").textContent = d.message || "No draft to show."; $("#drBody").innerHTML = ""; $("#drMeta").textContent = "";
@@ -1674,11 +1675,11 @@ function renderWaivers() {
   if (!d?.ready || !d.moves) {
     $("#wwEmpty").classList.remove("hidden"); $("#wwBody").innerHTML = ""; $("#wwMeta").textContent = "";
     if (d?.message) $("#wwEmptyMsg").textContent = d.message;
-    if (d?.seasons) { $("#wwLeague").value = d.league_id; $("#wwSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join(""); }
+    if (d?.seasons) { $("#wwLeague").value = d.site === "sleeper" ? d.league_id : ""; $("#wwIdBox").classList.toggle("hidden", d.site === "cbs" || d.site === "espn"); $("#wwSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join(""); }
     return;
   }
   $("#wwEmpty").classList.add("hidden");
-  $("#wwLeague").value = d.league_id;
+  $("#wwLeague").value = d.site === "sleeper" ? d.league_id : ""; $("#wwIdBox").classList.toggle("hidden", d.site === "cbs" || d.site === "espn");
   $("#wwSeason").innerHTML = d.seasons.map((s) => option(s.season, s.season, d.season)).join("");
   const c = d.counts;
   $("#wwMeta").textContent = `${d.league_name} ${d.season} · ${d.moves.length} pickups through week ${d.weeks} · ${c.great} great, ${c.good} good, ${c.ok} OK, ${c.bad} bad`;
@@ -1731,11 +1732,20 @@ On ${m.team_name}'s roster ${m.held} week${m.held === 1 ? "" : "s"}, started ${m
 const MD = { mock: null, pos: "ALL", q: "", timer: null };
 const MD_POS = ["ALL", "QB", "RB", "WR", "TE", "K", "DEF"];
 
+// A new mock for the open league (Sleeper, CBS, ESPN or your own): its teams, in the order they
+// picked in its latest draft when the app has it, with that draft's number of rounds.
 function mdDefault() {
-  const teams = S.rosters?.teams || [];
-  const mine = teams.findIndex((t) => t.roster_id === S.rosters?.my_roster_id);
-  return { teams: teams.length || S.leagueTeams || 12, rounds: 15, order: "snake", my_slot: mine >= 0 ? mine + 1 : 1,
-           source: "board", names: teams.map((t) => t.name), picks: [] };
+  const R = S.rosters, teams = R?.teams || [], season = R?.draft_seasons?.[0];
+  const slot = {}; let rounds = 0;
+  for (const lst of Object.values(R?.drafts || {})) for (const p of lst) {
+    if (p.season !== season) continue;
+    rounds = Math.max(rounds, p.round || 0);
+    if (p.round === 1 && p.in_round) slot[p.roster_id] = p.in_round;
+  }
+  const ordered = teams.length && teams.every((t) => slot[t.roster_id]) ? [...teams].sort((a, b) => slot[a.roster_id] - slot[b.roster_id]) : teams;
+  const mine = ordered.findIndex((t) => t.roster_id === R?.my_roster_id);
+  return { teams: ordered.length || S.leagueTeams || 12, rounds: rounds || 15, order: "snake", my_slot: mine >= 0 ? mine + 1 : 1,
+           source: "board", names: ordered.map((t) => t.name), picks: [] };
 }
 // Team (0-based) that makes overall pick i.
 function mdSlotOf(i, m = MD.mock) {

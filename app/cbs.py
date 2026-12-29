@@ -274,3 +274,34 @@ def weekly_lineups(token, league, weeks):
     with ThreadPoolExecutor(6) as ex:
         found = list(ex.map(one, weeks))
     return {str(w): r for w, r in zip(weeks, found) if r}
+
+def weekly_scores(token, league):
+    """Regular-season scores for the Standings tab: {weeks: {week: [{roster_id, matchup_id, points}]},
+    playoff_start, playoff_teams}. Only finished weeks count (CBS serves the current season only)."""
+    det = league_details(token, league)
+    regular, current = det["regular_weeks"] or 14, det["current"] or 99
+
+    def one(w):
+        try:
+            ls = get("league/scoring/live", token, league, period=str(w)).get("live_scoring") or {}
+        except CbsError:
+            return w, None, []
+        rows = []
+        for i, t in enumerate(ls.get("teams") or []):
+            m = (t.get("matchups") or [{}])[0]
+            rows.append({"roster_id": str(_rid(t.get("id"), i + 1)), "matchup_id": m.get("id"), "type": m.get("type"),
+                         "points": float(t.get("pts") or 0)})
+        return w, ls.get("matchup_status"), rows
+
+    with ThreadPoolExecutor(6) as ex:
+        found = list(ex.map(one, range(1, regular + 2)))
+    weeks, playoff_teams = {}, 6
+    for w, status, rows in found:
+        if w > regular:
+            # CBS doesn't say how many teams make the playoffs: count who plays in round 1
+            # (4 playing means 6 teams, 2 with byes).
+            n = sum(1 for r in rows if r["type"] == "playoff")
+            playoff_teams = 6 if n == 4 else n if n >= 2 else 6
+        elif rows and (status == "final" or w < current):
+            weeks[str(w)] = [{k: r[k] for k in ("roster_id", "matchup_id", "points")} for r in rows]
+    return {"name": det["name"], "weeks": weeks, "playoff_start": regular + 1, "playoff_teams": playoff_teams}

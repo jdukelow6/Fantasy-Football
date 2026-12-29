@@ -1,4 +1,4 @@
-"""Standings tab: three ways to rank a Sleeper league's regular season.
+"""Standings tab: three ways to rank a league's regular season (Sleeper, CBS or ESPN).
 
 1. Normal: head-to-head record from each week's matchups (ties count half), then points for.
 2. Breakdown ("all-play"): each week, every team is scored against every other
@@ -9,14 +9,16 @@
    median score that week (win if above it, loss if below).
 
 Weeks used: regular season only (before the playoffs start) and only weeks
-Sleeper has finished scoring.
+the league's site has finished scoring. CBS and ESPN serve the current season only.
 """
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import cbs
 import db
 import draft_review
+import espn
 import league
 import sleeper
 
@@ -60,6 +62,34 @@ def _season(league_id, current):
     return data
 
 
+def _site_season(cfg, season):
+    """A CBS or ESPN league's season (current season only), in the same shape as _season."""
+    key = f"standings:{cfg['league_id']}"
+    cached = db.get_setting(key)
+    if cached and cached.get("season") == str(season) and time.time() - cached.get("fetched_at", 0) < CURRENT_MAX_AGE:
+        return cached
+    if cfg["source"] == league.CBS:
+        token = cbs.token_for(cfg.get("cbs_league"))
+        if not token:
+            raise ValueError("No CBS token saved. Connect the league again with +.")
+        s = cbs.weekly_scores(token, cfg["cbs_league"])
+    else:
+        s = espn.weekly_scores(cfg["espn_league"], espn.cookies_for(cfg["espn_league"]), int(season))
+    teams = {str(t["roster_id"]): {"roster_id": str(t["roster_id"]), "owner_id": None, "name": t["name"],
+                                   "owner": t.get("owner") or "", "avatar": None,
+                                   "official": {k: t.get(k) for k in ("wins", "losses", "ties")}}
+             for t in (league.get_rosters() or {}).get("teams") or []}
+    for games in s["weeks"].values():  # a team the roster list missed still gets a row
+        for g in games:
+            teams.setdefault(g["roster_id"], {"roster_id": g["roster_id"], "owner_id": None, "name": f"Team {g['roster_id']}",
+                                              "owner": "", "avatar": None, "official": {}})
+    data = {"league_id": cfg["league_id"], "season": str(season), "name": cfg.get("name") or s["name"],
+            "fetched_at": int(time.time()), "teams": teams, "playoff_teams": s["playoff_teams"],
+            "playoff_start": s["playoff_start"], "median_on": False, "weeks": s["weeks"]}
+    db.set_setting(key, data)
+    return data
+
+
 def _pct(w, l, t):
     g = w + l + t
     return round((w + 0.5 * t) / g, 3) if g else 0.0
@@ -73,24 +103,35 @@ def _rank(rows, wins_key, pct_key):
 
 
 def analyze(league_id=None, season=None):
-    league_id = str(league_id or draft_review.default_league_id() or "").strip()
-    if not league_id:
-        return {"ready": False, "message": "Connect a Sleeper league (League button, top right) to see standings."}
-    if not league_id.isdigit():
-        raise ValueError("A Sleeper league ID is a long number, like 1048293746512345678")
-    seasons = draft_review._chain(league_id)
-    if not seasons:
-        raise ValueError("No Sleeper league found with that ID")
-    choice = (next((s for s in seasons if s["season"] == str(season)), None) if season else None) or seasons[0]
     state = db.get_setting("nfl_state") or {}
-    d = _season(choice["league_id"], choice["season"] == str(state.get("season")))
-    base = {"ready": True, "league_id": league_id, "season": choice["season"], "league_name": choice["name"],
-            "seasons": [{"season": s["season"]} for s in seasons]}
-
-    # Your team: the configured roster in the connected league, found in earlier seasons by its owner.
     cfg = league.get_config()
     mine = None
-    if cfg.get("source") == "sleeper" and str(cfg.get("league_id")) == league_id and cfg.get("my_roster_id"):
+    site = draft_review.site_league(league_id)
+    if site:
+        # CBS and ESPN: the open league, this season only.
+        now = str(state.get("season") or time.strftime("%Y"))
+        d = _site_season(site, now)
+        choice = {"season": now}
+        base = {"ready": True, "league_id": site["league_id"], "site": site["source"], "season": now,
+                "league_name": d["name"], "seasons": [{"season": now}]}
+        mine = str(site["my_roster_id"]) if site.get("my_roster_id") is not None else None
+    else:
+        league_id = str(league_id or draft_review.default_league_id() or "").strip()
+        if not league_id:
+            return {"ready": False, "message": "Open a league with its pill at the top (Sleeper, CBS or ESPN) to see standings. "
+                                               "A league you made yourself has no weekly scores to rank."}
+        if not league_id.isdigit():
+            raise ValueError("A Sleeper league ID is a long number, like 1048293746512345678")
+        seasons = draft_review._chain(league_id)
+        if not seasons:
+            raise ValueError("No Sleeper league found with that ID")
+        choice = (next((s for s in seasons if s["season"] == str(season)), None) if season else None) or seasons[0]
+        d = _season(choice["league_id"], choice["season"] == str(state.get("season")))
+        base = {"ready": True, "league_id": league_id, "site": "sleeper", "season": choice["season"], "league_name": choice["name"],
+                "seasons": [{"season": s["season"]} for s in seasons]}
+
+    # Your team: the configured roster in the connected league, found in earlier seasons by its owner.
+    if not site and cfg.get("source") == "sleeper" and str(cfg.get("league_id")) == league_id and cfg.get("my_roster_id"):
         if choice["league_id"] == league_id:
             mine = str(cfg["my_roster_id"])
         else:

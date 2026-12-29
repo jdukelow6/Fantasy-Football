@@ -245,3 +245,20 @@ def season_moves(league, cookies, season, weeks):
             "faab": bool(acq.get("isUsingAcquisitionBudget")), "budget": acq.get("acquisitionBudget") or 0,
             "playoff_week": ((st.get("scheduleSettings") or {}).get("matchupPeriodCount") or 14) + 1,
             "transactions": transactions, "matchups": lineups}
+
+def weekly_scores(league, cookies, season=None):
+    """Regular-season scores for the Standings tab, in the same shape as cbs.weekly_scores."""
+    d = get(league, cookies, ["mMatchupScore", "mSettings"], season)
+    st = d.get("settings") or {}
+    ss = st.get("scheduleSettings") or {}
+    weeks = {}
+    for x in d.get("schedule") or []:
+        if x.get("playoffTierType", "NONE") != "NONE" or x.get("winner") == "UNDECIDED":
+            continue  # playoffs, or not finished yet
+        for side in ("home", "away"):
+            s = x.get(side)
+            if s:
+                weeks.setdefault(str(x.get("matchupPeriodId")), []).append(
+                    {"roster_id": str(s.get("teamId")), "matchup_id": x.get("id"), "points": float(s.get("totalPoints") or 0)})
+    return {"name": st.get("name") or f"ESPN league {league}", "weeks": weeks,
+            "playoff_start": (ss.get("matchupPeriodCount") or 14) + 1, "playoff_teams": ss.get("playoffTeamCount") or 6}

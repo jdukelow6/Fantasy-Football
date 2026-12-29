@@ -1644,10 +1644,10 @@ function renderStandings() {
     head = `<th>#</th><th class="l">Team</th><th>Record</th><th>Win %</th><th title="Points for">PF</th><th title="Points against">PA</th><th title="Points per game">PPG</th><th class="l" title="Last 5 games">Last 5</th>`;
     rows = d.normal.map((r) => `<tr class="${r.mine ? "st-mine" : ""}${r.rank === d.playoff_teams ? " st-cut" : ""}"><td><b>${r.rank}</b>${r.rank <= d.playoff_teams ? ` <span class="st-po" title="Playoff spot">●</span>` : ""}</td>${team(r)}
       <td><b>${rec(r.w, r.l, r.t)}</b></td><td>${pct(r.pct)}</td><td>${fmt(r.pf)}</td><td class="dim">${fmt(r.pa)}</td><td>${fmt(r.ppg)}</td><td class="l"><span class="st-strip">${form(r)}</span></td></tr>`).join("");
-    note = `<b>Standings</b> = head-to-head record from Sleeper's weekly matchups (ties count as half a win), then points for. The dashed line marks the playoff cut (top ${d.playoff_teams}).`;
+    note = `<b>Standings</b> = head-to-head record from ${SITE_OF[d.site] || "Sleeper"}'s weekly matchups (ties count as half a win), then points for. The dashed line marks the playoff cut (top ${d.playoff_teams}).`;
   }
   $("#stBody").innerHTML = `<div class="table-wrap st-wrap"><table class="st-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="footnote">${note} Regular season only (weeks before the playoffs start week ${d.playoff_start}); weeks Sleeper hasn't finished scoring aren't counted yet.</p>`;
+    <p class="footnote">${note} Regular season only (weeks before the playoffs start week ${d.playoff_start}); weeks ${SITE_OF[d.site] || "Sleeper"} hasn't finished scoring aren't counted yet.</p>`;
 }
 
 // ---------- waiver wizard: how every pickup worked out ----------
@@ -1687,7 +1687,7 @@ function renderWaivers() {
   const how = (m) => m.type === "waiver" ? `waiver claim${m.bid ? ` ($${m.bid})` : ""}` : "free-agent add";
   const span = (m) => m.through > m.week ? `weeks ${m.week}–${m.through}` : `week ${m.week}`;
   const tip = (m) => `${m.name} (${m.position}, ${m.team || "FA"}): ${how(m)} by ${m.team_name}, week ${m.week}${m.dropped.length ? `, dropping ${m.dropped.map((x) => x.name).join(", ")}` : ""}
-${m.pending ? `Picked up after week ${d.weeks}, the last week Sleeper has scored: no points yet` : m.flipped ? "Picked up again the same week: the later pickup gets his points" : `${fmt(m.value)} pts in ${span(m)} (${m.gp} game${m.gp === 1 ? "" : "s"}, ${fmt(m.ppg)}/game)${m.through < d.weeks ? `, until he was picked up again` : ""}
+${m.pending ? `Picked up after week ${d.weeks}, the last week scored: no points yet` : m.flipped ? "Picked up again the same week: the later pickup gets his points" : `${fmt(m.value)} pts in ${span(m)} (${m.gp} game${m.gp === 1 ? "" : "s"}, ${fmt(m.ppg)}/game)${m.through < d.weeks ? `, until he was picked up again` : ""}
 Better than ${m.pct}% of this season's ${m.position} pickups: ${m.grade_label}`}
 On ${m.team_name}'s roster ${m.held} week${m.held === 1 ? "" : "s"}, started ${m.started}`;
   const chip = (m) => `<button type="button" class="ww-chip g-${m.grade}${m.top ? " top" : ""}" data-open="${esc(m.player_id)}" title="${esc(tip(m))}">
@@ -1725,7 +1725,7 @@ On ${m.team_name}'s roster ${m.held} week${m.held === 1 ? "" : "s"}, started ${m
     <div class="table-wrap"><table class="md-board ww-board">${head}<tbody>${body}</tbody></table></div>
     <p class="footnote"><b>Points</b> = the fantasy points the player scored from the week he was picked up to the end of the season (week ${d.weeks}), whether he started, sat on the bench, or was traded or dropped later. If someone picked him up again, his points from then on count for that later pickup instead.
       Grades compare him with this season's other pickups at his position: <b>Great</b> = top 10%, <b>Good</b> = next 20%, <b>OK</b> = middle 40%, <b>Bad</b> = bottom 30% or no points.
-      <b>Best pickups, last 3 weeks</b> = pickups made in weeks ${rFrom}–${rTo}, the last 3 weeks Sleeper has scored, by points so far. Points use your league's scoring.</p>`;
+      <b>Best pickups, last 3 weeks</b> = pickups made in weeks ${rFrom}–${rTo}, the last 3 weeks scored, by points so far. Points use your league's scoring.</p>`;
 }
 
 // ---------- mock draft: every pick made by hand ----------

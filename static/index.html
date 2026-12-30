@@ -21,17 +21,21 @@
       <div class="sub" id="nflState">Loading…</div>
     </div>
   </div>
-  <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Redraft or dynasty">
-    <button type="button" role="radio" data-app-mode="redraft" title="This season: redraft league, board and rankings">🔁 Redraft</button>
-    <button type="button" role="radio" data-app-mode="dynasty" title="The long run: dynasty league, board and age-adjusted rankings">👑 Dynasty</button>
-  </div>
-  <!-- Your saved Sleeper leagues for this mode: click one to switch, × to disconnect, + to connect all of yours -->
-  <div class="league-pills" id="leaguePills" aria-label="Your leagues"></div>
   <!-- Top-right corner: Podcast Studio, Sync (the season picked in Rankings) and League settings -->
   <div class="actions corner">
     <a class="chip studio-link" href="/podcast.html" title="Podcast Studio: episode ideas, segments and stats built from these rankings">🎙️ Podcast Studio</a>
     <button class="primary" id="syncBtn" title="Fetch the latest stats and projections from Sleeper for the season picked in the Rankings tab">Sync</button>
     <button type="button" class="settings-btn" id="leagueBtn" title="League settings" aria-label="League settings"><span aria-hidden="true">⚙</span></button>
+  </div>
+  <div class="row-break" aria-hidden="true"></div>
+  <!-- Second row, left: Redraft / Dynasty and the league pills -->
+  <div class="league-row">
+    <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Redraft or dynasty">
+      <button type="button" role="radio" data-app-mode="redraft" title="This season: redraft league, board and rankings">🔁 Redraft</button>
+      <button type="button" role="radio" data-app-mode="dynasty" title="The long run: dynasty league, board and age-adjusted rankings">👑 Dynasty</button>
+    </div>
+    <!-- Your saved leagues for this mode (Sleeper, CBS, ESPN, your own): click one to switch, + to connect more -->
+    <div class="league-pills" id="leaguePills" aria-label="Your leagues"></div>
   </div>
   <div class="row-break" aria-hidden="true"></div>
   <nav class="tabs" role="tablist">

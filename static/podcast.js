@@ -50,7 +50,11 @@ async function load() {
   try { d = await api(`/api/podcast${S.week ? `?week=${S.week}` : ""}`); }
   catch (e) {
     $("#pcState").textContent = "";
-    $("#pcError").textContent = e.message.includes("sync") ? `${e.message}. Open the analyzer and click Sync from Sleeper.` : e.message;
+    // "Not found" means the server process started before Podcast Studio was added.
+    $("#pcError").textContent = e.message === "Not found"
+      ? "The analyzer that's running is an older version without Podcast Studio. Close its window and start it again (start.bat), then reload this page."
+      : e.message.includes("sync") ? `${e.message}. Open the analyzer and click Sync from Sleeper.` : e.message;
+    $("#pcWeek").innerHTML = "<option>No weeks</option>";
     $("#pcError").classList.remove("hidden");
     return;
   }

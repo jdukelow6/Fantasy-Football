@@ -9,6 +9,11 @@
 </head>
 <body>
 <header class="topbar">
+  <!-- Scores ticker: this week's NFL games (ESPN), scrolling across the very top; hover to pause -->
+  <div class="ticker hidden" id="ticker" aria-label="NFL scores">
+    <div class="ticker-label" id="tickerLabel">NFL</div>
+    <div class="ticker-viewport"><div class="ticker-track" id="tickerTrack"></div></div>
+  </div>
   <div class="brand">
     <span class="logo" aria-hidden="true">🏈</span>
     <div>
@@ -22,8 +27,13 @@
   </div>
   <!-- Your saved Sleeper leagues for this mode: click one to switch, × to disconnect, + to connect all of yours -->
   <div class="league-pills" id="leaguePills" aria-label="Your leagues"></div>
-  <!-- League settings (scoring, roster, format, delete) for the open league -->
-  <button type="button" class="settings-btn" id="leagueBtn" title="League settings" aria-label="League settings"><span aria-hidden="true">⚙</span></button>
+  <!-- Top-right corner: Podcast Studio, Sync (the season picked in Rankings) and League settings -->
+  <div class="actions corner">
+    <a class="chip studio-link" href="/podcast.html" title="Podcast Studio: episode ideas, segments and stats built from these rankings">🎙️ Podcast Studio</a>
+    <button class="primary" id="syncBtn" title="Fetch the latest stats and projections from Sleeper for the season picked in the Rankings tab">Sync</button>
+    <button type="button" class="settings-btn" id="leagueBtn" title="League settings" aria-label="League settings"><span aria-hidden="true">⚙</span></button>
+  </div>
+  <div class="row-break" aria-hidden="true"></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-view="rankings" role="tab"><span class="tab-ico" aria-hidden="true">🏆</span>Rankings</button>
     <button class="tab" data-view="board" role="tab"><span class="tab-ico" aria-hidden="true">📋</span>My Board</button>
@@ -34,18 +44,6 @@
     <button class="tab" data-view="waivers" role="tab"><span class="tab-ico" aria-hidden="true">🧙</span>Waiver Wizard</button>
     <button class="tab" data-view="prospects" role="tab"><span class="tab-ico" aria-hidden="true">🎓</span>Prospects</button>
   </nav>
-  <div class="actions">
-    <a class="chip studio-link" href="/podcast.html" title="Podcast Studio: episode ideas, segments and stats built from these rankings">🎙️ Podcast Studio</a>
-    <div class="sync">
-      <select id="syncSeason" aria-label="Season to sync"></select>
-      <button class="primary" id="syncBtn" title="Fetch the latest stats and projections from Sleeper for the season picked beside it">Sync</button>
-    </div>
-  </div>
-  <!-- Scores ticker: this week's NFL games (ESPN), scrolling; hover to pause -->
-  <div class="ticker hidden" id="ticker" aria-label="NFL scores">
-    <div class="ticker-label" id="tickerLabel">NFL</div>
-    <div class="ticker-viewport"><div class="ticker-track" id="tickerTrack"></div></div>
-  </div>
 </header>
 <div class="progress hidden" id="progress"><div class="bar" id="progressBar"></div><span id="progressText"></span></div>
 
@@ -75,8 +73,8 @@
       <span class="meta" id="rankMeta"></span>
     </div>
     <div class="empty hidden" id="emptyState">
-      <h2>No data yet</h2>
-      <p>Pull this season's stats and projections from Sleeper. They're saved on this computer, so later syncs only fetch what's new.</p>
+      <h2 id="emptyTitle">No data yet</h2>
+      <p id="emptyText">Pull this season's stats and projections from Sleeper. They're saved on this computer, so later syncs only fetch what's new.</p>
       <button class="primary big" id="emptySync">Sync</button>
     </div>
     <div class="table-wrap">

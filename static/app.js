@@ -79,15 +79,13 @@ async function loadStatus() {
   $("#leagueBtn").title = `League settings: ${S.status.league}`;
   setAppMode(S.status.app_mode || "redraft");
 
+  // The Rankings season menu also picks what Sync downloads: every synced season plus the last four,
+  // the ones not on this computer yet marked so.
   const seasons = new Set(Object.keys(S.status.seasons));
-  if (st.season) { seasons.add(st.season); }
+  if (st.season) for (let i = 0; i < 4; i++) seasons.add(String(Number(st.season) - i));
   const sorted = [...seasons].sort().reverse();
   if (!S.season || !seasons.has(S.season)) S.season = sorted.find((s) => S.status.seasons[s]) || st.season;
-  $("#season").innerHTML = sorted.map((s) => option(s, s, S.season)).join("");
-
-  const syncChoices = [];
-  if (st.season) for (let i = 0; i < 4; i++) syncChoices.push(String(Number(st.season) - i));
-  $("#syncSeason").innerHTML = syncChoices.map((s) => option(s, s + " season", st.season)).join("");
+  $("#season").innerHTML = sorted.map((s) => option(s, S.status.seasons[s] ? s : `${s} (not synced)`, S.season)).join("");
 
   const p = S.status.progress;
   if (p.running) pollSync();
@@ -236,9 +234,11 @@ function renderLeaguePillsKeep(msg) {
   renderLeaguePills(msg);
   for (const [id, val] of vals) if ($("#" + id)) $("#" + id).value = val;
 }
+// Sync downloads the season picked in the Rankings tab (this season unless you chose another).
 async function startSync(season) {
+  S.syncing = season || S.season || S.status?.state?.season;
   try {
-    await api("/api/sync", { season: season || $("#syncSeason").value });
+    await api("/api/sync", { season: S.syncing });
     pollSync();
   } catch (e) { showProgress({ error: e.message, step: "Failed" }); }
 }
@@ -254,7 +254,7 @@ function pollSync() {
     if (p.running) { pollTimer = setTimeout(tick, 700); return; }
     $("#syncBtn").disabled = false; $("#emptySync").disabled = false;
     await loadStatus();
-    const synced = $("#syncSeason").value;
+    const synced = S.syncing || S.season;
     if (S.status.seasons[synced]) S.season = synced;
     $("#season").value = S.season;
     resetWeeks();
@@ -303,8 +303,15 @@ function renderPosSeg(el, current) {
 }
 
 async function loadRankings() {
-  const hasData = S.status && Object.keys(S.status.seasons).length > 0;
+  const hasData = !!S.status?.seasons?.[S.season];
   $("#emptyState").classList.toggle("hidden", hasData);
+  if (!hasData && S.status) {
+    const none = !Object.keys(S.status.seasons).length;
+    $("#emptyTitle").textContent = none ? "No data yet" : `No ${S.season} data on this computer yet`;
+    $("#emptyText").textContent = none
+      ? "Pull this season's stats and projections from Sleeper. They're saved on this computer, so later syncs only fetch what's new."
+      : `Click Sync to download the ${S.season} season from Sleeper, or pick another season above.`;
+  }
   $(".table-wrap").classList.toggle("hidden", !hasData);
   if (!hasData) return;
   document.querySelectorAll(".season-only").forEach((e) => e.classList.toggle("hidden", S.mode !== "season"));
@@ -1077,7 +1084,7 @@ const keeperMark = (pid) => isKeeper(pid) ? ` <span class="keeper-mark" title="Y
 // Whether he can be kept at all is your call ("Not keepable" in his profile). "This season" is the
 // league's latest draft.
 function keeperSeason() {
-  return String(S.rosters?.draft_seasons?.[0] || $("#syncSeason")?.value || new Date().getFullYear());
+  return String(S.rosters?.draft_seasons?.[0] || S.status?.state?.season || new Date().getFullYear());
 }
 function keeperRule(pid) {
   const k = S.rosters?.keeper || {}, rules = k.rules || { undrafted_round: 8, second_year_round: 1 };

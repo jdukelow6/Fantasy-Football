@@ -24,7 +24,7 @@ Double-click `start.bat`, or run:
 python app/server.py
 ```
 
-The first time, click **Sync** (top right) to download the season from Sleeper. Later syncs only fetch new weeks (plus the last two weeks again, to pick up stat corrections) and refresh projections.
+The first time, click **Sync** (top right) to download the season from Sleeper. Sync downloads the season picked in the Rankings tab's Season menu: this season unless you pick another (seasons not on this computer yet are marked "not synced"). Later syncs only fetch new weeks (plus the last two weeks again, to pick up stat corrections) and refresh projections.
 
 ## Rankings
 

@@ -1807,7 +1807,7 @@ function renderMock2() {
     && (!q || (p.name || "").toLowerCase().includes(q) || (p.team || "").toLowerCase().includes(q)));
   $("#mdAvail thead").innerHTML = `<tr><th>#</th><th class="l">Player</th><th class="l">Pos</th><th class="l">Team</th><th class="l">League</th><th></th></tr>`;
   $("#mdAvail tbody").innerHTML = !pool.length
-    ? `<tr><td colspan="6" class="dim l">No players yet. Sync from Sleeper first${m.source === "rank" ? ", then open the Rankings tab" : ""}.</td></tr>`
+    ? `<tr><td colspan="6" class="dim l">No players yet. Click Sync first${m.source === "rank" ? ", then open the Rankings tab" : ""}.</td></tr>`
     : avail.slice(0, 200).map((p) => `<tr data-mdpick="${esc(p.player_id)}">
         <td class="dim">${p.ovr}</td>
         <td class="l name"><span class="who">${headshot(p.player_id, p.position, p.team)}<span><button type="button" class="linkbtn" data-open="${esc(p.player_id)}">${esc(p.name || p.player_id)}</button>${injBadge(p.injury_status)}</span></span></td>

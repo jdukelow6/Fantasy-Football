@@ -76,7 +76,7 @@ async function loadStatus() {
     ? `NFL ${st.season} · ${st.season_type === "regular" ? "Week " + st.week : st.season_type}`
       + (S.status.players_synced ? ` · synced ${new Date(S.status.players_synced.synced_at).toLocaleString()}` : " · not synced yet")
     : (S.status.state_error ? "Offline: can't reach Sleeper" : "");
-  $("#leagueName").textContent = S.status.league;
+  $("#leagueBtn").title = `League settings: ${S.status.league}`;
   setAppMode(S.status.app_mode || "redraft");
 
   const seasons = new Set(Object.keys(S.status.seasons));
@@ -1381,7 +1381,7 @@ async function afterLeagueChange(cfg, msg) {
   $("#leagueMsg").textContent = msg; $("#leagueMsg").className = "msg";
   S.leagueTeams = cfg.teams;
   showLeagueSummary(cfg);
-  $("#leagueName").textContent = cfg.name;
+  $("#leagueBtn").title = `League settings: ${cfg.name}`;
   await loadRankings();
 }
 

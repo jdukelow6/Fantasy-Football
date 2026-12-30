@@ -544,7 +544,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_rosters_refresh(self, path, q):
         self._read_json()
-        league.refresh_rosters()
+        try:
+            league.refresh_rosters()
+        except ValueError as e:
+            raise ApiError(str(e))
+        except OSError as e:
+            raise ApiError(str(e), 502)
         try:
             league.refresh_drafts()
         except OSError:

@@ -21,6 +21,8 @@
   </div>
   <!-- Your saved Sleeper leagues for this mode: click one to switch, × to disconnect, + to connect all of yours -->
   <div class="league-pills" id="leaguePills" aria-label="Your leagues"></div>
+  <!-- League settings (scoring, roster, format, delete) for the open league -->
+  <button type="button" class="settings-btn" id="leagueBtn" title="League settings" aria-label="League settings"><span aria-hidden="true">⚙</span></button>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-view="rankings" role="tab"><span class="tab-ico" aria-hidden="true">🏆</span>Rankings</button>
     <button class="tab" data-view="board" role="tab"><span class="tab-ico" aria-hidden="true">📋</span>My Board</button>
@@ -32,7 +34,6 @@
     <button class="tab" data-view="prospects" role="tab"><span class="tab-ico" aria-hidden="true">🎓</span>Prospects</button>
   </nav>
   <div class="actions">
-    <button class="chip" id="leagueBtn" title="Scoring and roster settings">League: <b id="leagueName">…</b></button>
     <div class="sync">
       <select id="syncSeason" aria-label="Season to sync"></select>
       <button class="primary" id="syncBtn">Sync from Sleeper</button>
@@ -125,12 +126,12 @@
     <div class="controls">
       <label>Team <select id="mtTeam"></select></label>
       <label>League type <select id="mtType"></select></label>
-      <button id="mtRefresh" title="Fetch the latest rosters from Sleeper">Refresh rosters</button>
+      <button id="mtRefresh" title="Fetch the latest rosters from the league's site (Sleeper, CBS or ESPN)">Refresh rosters</button>
       <span class="meta" id="mtMeta"></span>
     </div>
     <div class="empty hidden" id="mtEmpty">
-      <h2>Connect your Sleeper league</h2>
-      <p>My Team reads every roster in your league to rate your team at each position and find trade partners.</p>
+      <h2>Connect your league</h2>
+      <p>Open a Sleeper, CBS or ESPN league (or one you made yourself) with its pill at the top. My Team reads every roster in it to rate your team at each position and find trade partners.</p>
       <button class="primary big" id="mtConnect">Connect a league</button>
     </div>
     <div id="mtBody"></div>

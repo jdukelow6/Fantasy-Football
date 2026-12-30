@@ -145,8 +145,12 @@ ROSTER_MAX_AGE = 15 * 60  # seconds; rosters change with waivers and trades
 
 
 def refresh_rosters(cfg=None):
-    """Fetch every team's roster in the connected Sleeper league and store it."""
+    """Fetch every team's roster in the open league (Sleeper, CBS or ESPN) and store it."""
     cfg = cfg or get_config()
+    if cfg.get("source") in (CBS, ESPN):
+        data = {**_site_fetch(cfg), "league_id": cfg["league_id"]}
+        db.set_setting("league_rosters", data)
+        return data
     if cfg.get("source") != "sleeper" or not cfg.get("league_id"):
         db.set_setting("league_rosters", None)
         return {"teams": [], "owners": {}}
@@ -198,7 +202,7 @@ def get_rosters(max_age=ROSTER_MAX_AGE):
             pass
     if data:
         drafts = get_drafts(cfg)
-        data = {**data, "my_roster_id": cfg.get("my_roster_id"), "drafts": drafts.get("picks", {}),
+        data = {**data, "my_roster_id": cfg.get("my_roster_id"), "site": "sleeper", "drafts": drafts.get("picks", {}),
                 "draft_seasons": drafts.get("seasons", []),
                 "keeper": _keeper_info(cfg, ltype == "keeper" or drafts.get("keepers_used", False), drafts.get("max_keepers") or 0)}
     return data

@@ -1,5 +1,5 @@
 "use strict";
-// Loading indicator: two pixel-art players tossing a football back and forth, shown in the corner
+// Loading indicator: two pixel-art players tossing a football back and forth, shown in the middle of the window
 // whenever the page is waiting on the local server. It wraps fetch(), so every request counts
 // (except quiet background ones), and appears only when something takes longer than a moment.
 (() => {
@@ -21,7 +21,7 @@
       <rect class="ld-shoe" x="1" y="17" width="3" height="1"/><rect class="ld-shoe" x="5" y="17" width="3" height="1"/>
     </g>`;
   const svg = `
-    <svg class="ld-art" viewBox="0 0 80 28" width="200" height="70" shape-rendering="crispEdges" aria-hidden="true">
+    <svg class="ld-art" viewBox="0 0 80 28" width="360" height="126" shape-rendering="crispEdges" aria-hidden="true">
       <rect class="ld-grass" x="0" y="26" width="80" height="2"/>
       <rect class="ld-yard" x="39" y="26" width="2" height="2"/>
       <g transform="translate(3 8)">${player("home")}</g>

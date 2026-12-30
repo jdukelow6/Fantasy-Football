@@ -249,8 +249,9 @@ function pollSync() {
   $("#syncBtn").disabled = true; $("#emptySync").disabled = true;
   const tick = async () => {
     const p = await api("/api/sync/progress").catch(() => null);
-    if (!p) return;
+    if (!p) { window.FFLoader?.hold("sync", false); return; }
     showProgress(p);
+    window.FFLoader?.hold("sync", !!p.running);
     if (p.running) { pollTimer = setTimeout(tick, 700); return; }
     $("#syncBtn").disabled = false; $("#emptySync").disabled = false;
     await loadStatus();

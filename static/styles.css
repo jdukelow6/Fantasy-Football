@@ -761,3 +761,50 @@ fieldset.danger legend { color: #b42318; }
 .topbar:has(.ticker:not(.hidden)) .settings-btn { top: 58px; }
 /* Header rows: ribbon / title + Studio, Sync, settings (right) / Redraft-Dynasty + league pills (left) / tabs */
 .topbar .league-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+
+/* ---------- Loading indicator (loader.js): two pixel players tossing a football ---------- */
+.ld-toast { position: fixed; right: 18px; bottom: 18px; z-index: 50; display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px 8px 10px; border-radius: 14px; background: var(--surface, #fff); color: var(--text, #1b1f24);
+  border: 1px solid var(--border, #d8dde3); box-shadow: 0 8px 24px rgb(0 0 0 / .18);
+  opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .18s, transform .18s; }
+.ld-toast.on { opacity: 1; transform: none; }
+.ld-text { font-weight: 700; font-size: 13px; }
+.ld-art { display: block; image-rendering: pixelated; }
+.ld-grass { fill: #2f9e44; } .ld-yard { fill: #fff; }
+.ld-player.home { fill: #c8102e; } .ld-player.away { fill: #1d4ed8; }
+.ld-player.home .ld-skin { fill: #e0ac69; } .ld-player.away .ld-skin { fill: #8d5524; }
+.ld-mask { fill: #9aa0a6; } .ld-num { fill: #fff; } .ld-pants { fill: #e5e7eb; } .ld-shoe { fill: #222; }
+.ld-ball { fill: #8b4513; animation: ld-toss 1.6s infinite; animation-timing-function: steps(2, end); }
+.ld-lace { fill: #fff; }
+/* The thrower's arm is up just before the throw and as the catch comes in. */
+.ld-player .ld-arm-up { opacity: 0; }
+.ld-player.home .ld-arm-up { animation: ld-arm-home 1.6s infinite step-end; }
+.ld-player.home .ld-arm-down { animation: ld-arm-home-down 1.6s infinite step-end; }
+.ld-player.away .ld-arm-up { animation: ld-arm-away 1.6s infinite step-end; }
+.ld-player.away .ld-arm-down { animation: ld-arm-away-down 1.6s infinite step-end; }
+@keyframes ld-arm-home { 0% { opacity: 1; } 8% { opacity: 0; } 90% { opacity: 1; } 100% { opacity: 1; } }
+@keyframes ld-arm-away { 0% { opacity: 0; } 40% { opacity: 1; } 58% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes ld-arm-home-down { 0% { opacity: 0; } 8% { opacity: 1; } 90% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes ld-arm-away-down { 0% { opacity: 1; } 40% { opacity: 0; } 58% { opacity: 1; } 100% { opacity: 1; } }
+@keyframes ld-toss {
+  0% { transform: translate(12px, 9px); }
+  5.62% { transform: translate(18px, 5px); }
+  11.25% { transform: translate(25px, 3px); }
+  16.88% { transform: translate(31px, 1px); }
+  22.5% { transform: translate(38px, 1px); }
+  28.12% { transform: translate(44px, 1px); }
+  33.75% { transform: translate(51px, 3px); }
+  39.38% { transform: translate(57px, 5px); }
+  45% { transform: translate(64px, 9px); }
+  50% { transform: translate(64px, 9px); }
+  55.62% { transform: translate(57px, 5px); }
+  61.25% { transform: translate(51px, 3px); }
+  66.88% { transform: translate(44px, 1px); }
+  72.5% { transform: translate(38px, 1px); }
+  78.12% { transform: translate(31px, 1px); }
+  83.75% { transform: translate(25px, 3px); }
+  89.38% { transform: translate(18px, 5px); }
+  95% { transform: translate(12px, 9px); }
+  100% { transform: translate(12px, 9px); }
+}
+@media (prefers-reduced-motion: reduce) { .ld-ball, .ld-player .ld-arm-up, .ld-player .ld-arm-down { animation: none; } .ld-ball { transform: translate(38px, 1px); } }

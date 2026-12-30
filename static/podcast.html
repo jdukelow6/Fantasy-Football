@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podcast Studio · Fantasy Football Analyzer</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/podcast.css">
+</head>
+<body class="studio">
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">🎙️</span>
+    <div>
+      <h1>Podcast Studio</h1>
+      <div class="sub" id="pcState">Loading…</div>
+    </div>
+  </div>
+  <div class="actions">
+    <label class="pc-week">Recap week <select id="pcWeek" aria-label="Week to recap"></select></label>
+    <button id="pcRefresh" title="Rebuild the segments from the latest synced data">Refresh</button>
+    <a class="chip pc-back" href="/" title="Open the rankings and the rest of the analyzer">🏈 Back to the Analyzer</a>
+  </div>
+</header>
+
+<main class="pc-main">
+  <p class="msg err hidden" id="pcError"></p>
+  <section class="pc-metrics" id="pcMetrics" aria-label="This week in numbers"></section>
+
+  <div class="pc-layout">
+    <div class="pc-left">
+      <section class="pc-card pc-titles">
+        <h2>Episode title ideas</h2>
+        <p class="hint">Built from this week's biggest storylines. Click one to use it for the episode.</p>
+        <ol id="pcTitles"></ol>
+      </section>
+      <div id="pcSegments"></div>
+      <p class="footnote">
+        Everything here comes from the analyzer's synced data, scored with your league's settings.
+        <b>Booms and busts</b> compare points to Sleeper's projection for that week.
+        <b>Risers and fallers</b> compare the last 3 games with the player's earlier games.
+        <b>Buy low / sell high</b> compares points per game with what the player's volume (carries plus targets; for QBs, pass attempts plus runs) is worth at the position's average rate.
+        <b>Matchups</b> use fantasy points each defense allows to the position: rank 32 allows the most (best matchup), 1 the fewest.
+        Click a player's name to open the profile in the analyzer.
+      </p>
+    </div>
+
+    <aside class="pc-right">
+      <section class="pc-card pc-builder">
+        <h2>Episode builder</h2>
+        <label class="pc-field">Title <input id="epTitle" maxlength="200" placeholder="Pick an idea or type your own"></label>
+        <div class="pc-row">
+          <label class="pc-field">Episode # <input id="epNumber" maxlength="20" placeholder="e.g. 42"></label>
+          <label class="pc-field grow">Hosts <input id="epHosts" maxlength="200" placeholder="Who's on the mic"></label>
+        </div>
+        <label class="pc-field">Cold open <textarea id="epIntro" rows="3" placeholder="The hook for the first 30 seconds. Click a stat nugget to drop it in."></textarea></label>
+        <div class="pc-rundown-head"><h3>Rundown</h3><span class="pc-runtime" id="epRuntime"></span></div>
+        <ol class="pc-rundown" id="epRundown"></ol>
+        <div class="pc-export">
+          <button class="primary" id="epCopy">Copy show notes</button>
+          <button id="epDownload">Download .md</button>
+          <button id="epSocial">Copy social posts</button>
+          <button id="epReset" class="danger" title="Clear the title, notes and rundown changes">Reset</button>
+        </div>
+        <p class="hint small" id="epSaved">Saved on this computer as you type.</p>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<div id="pcToast" class="pc-toast hidden" role="status"></div>
+<script src="/podcast.js"></script>
+</body>
+</html>

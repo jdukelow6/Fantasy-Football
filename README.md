@@ -34,6 +34,17 @@ The first time, click **Sync from Sleeper** to download the season. Later syncs 
 - **VOR and tiers**: value over replacement uses your league's team count and starting slots (flex included) so players compare across positions. Tiers split each position at its biggest scoring gaps.
 - **My Board**: your own rankings. Fill it from the computed rankings, drag to reorder, add tier breaks and notes, and see how far you differ from the computed rank.
 
+## Podcast Studio
+
+Click **🎙️ Podcast Studio** in the header (or open http://127.0.0.1:8765/podcast.html). It turns the same rankings, projections, matchups and league rosters into podcast material for the latest week (pick an earlier week at the top):
+
+- **Headline numbers:** the week's high score, 20-point games, how many players beat their projection, scoring vs the week before.
+- **Episode title ideas** from the week's biggest storylines. Click one to use it.
+- **Segments**, each with talking points and the players behind them: week recap (top scorers, booms and busts vs projection), risers and fallers (last 3 games vs earlier), buy low / sell high (points per game vs what the player's carries and targets usually produce at the position), next week's smash spots, tough draws and start/sit debates, waiver pickups (players not rostered in your connected league), injury watch, stat nuggets, your league's standings and storylines, and hot takes where My Board disagrees with the computed rankings.
+- **Episode builder:** add or remove segments, set minutes and order, write notes and a cold open (click a stat nugget to drop it in). It's saved on this computer as you type (`podcast_plan` setting). Export show notes with timestamps (copy or download as Markdown), social posts, and start/sit listener polls.
+
+Player names open the player's profile in the analyzer (`/?player=<id>`). Sleeper only keeps projections for recent weeks, so booms, busts and next-week matchups appear only for recent weeks.
+
 ## Layout
 
 | Path | What it is |
@@ -44,6 +55,7 @@ The first time, click **Sync from Sleeper** to download the season. Later syncs 
 | `app/teams.py` | Points allowed by position, strength of schedule, team offense/defense stats |
 | `app/weather.py` | Next game (ESPN), stadium locations, forecast (Open-Meteo) |
 | `app/rankings.py` | Points, VOR, tiers, player detail |
+| `app/podcast.py` | Podcast Studio: segments, talking points, title ideas and headline numbers built from the rankings (`/api/podcast`), and the saved episode plan (`/api/podcast/plan`). The page is `static/podcast.html`. |
 | `app/server.py` | Local web server and JSON API |
 | `static/` | The browser interface |
 | `data/fantasy.db` | Your local data (created on first run) |

@@ -2510,5 +2510,11 @@ async function init() {
   const back = sessionStorage.getItem("tab");
   sessionStorage.removeItem("tab");
   if (back && back !== "rankings") document.querySelector(`.tab[data-view="${back}"]`)?.click();
+  // Podcast Studio links here as /?player=<id>: open that player's profile.
+  const linked = new URLSearchParams(location.search).get("player");
+  if (linked) {
+    history.replaceState(null, "", location.pathname);
+    openPlayer(linked);
+  }
 }
 init();
